@@ -33,6 +33,8 @@
         // Unstable modules the project has chosen to depend on; anything new still warns.
         "allowedUnstableApis": [
           "@effect/openapi-generator/JsonSchemaGenerator",
+          "@effect/platform-node-shared/NodeCrypto",
+          "@effect/platform-node/NodeCrypto",
           "@effect/platform-node/NodeHttpClient",
           "@effect/platform-node/NodeHttpServer",
           "@effect/platform-node/NodeRuntime",
@@ -49,8 +51,12 @@
           "effect/ai/Toolkit",
           "effect/cli/Command",
           "effect/cli/Flag",
+          "effect/crypto/Aead",
           "effect/crypto/Digest",
+          "effect/crypto/Mac",
           "effect/crypto/SecureRandom",
+          "effect/encoding/Base64",
+          "effect/encoding/Hex",
           "effect/http/FetchHttpClient",
           "effect/http/Headers",
           "effect/http/HttpBody",
@@ -63,6 +69,7 @@
           "effect/http/HttpServerRequest",
           "effect/http/HttpServerResponse",
           "effect/http/UrlParams",
+          "effect/persistence/RateLimiter",
           "effect/socket/Socket"
         ]
       }
