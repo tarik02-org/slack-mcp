@@ -56,6 +56,7 @@
           "effect/crypto/Mac",
           "effect/crypto/SecureRandom",
           "effect/encoding/Base64",
+          "effect/encoding/Base64Url",
           "effect/encoding/Hex",
           "effect/http/FetchHttpClient",
           "effect/http/Headers",

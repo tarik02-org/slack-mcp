@@ -34,3 +34,7 @@ export const Principal = Data.taggedEnum<Principal>();
 export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principal>()(
   "@slack-mcp/server/CurrentPrincipal",
 ) {}
+
+/** What a principal's subscriptions and webhooks are stored under: a user, or a user token's hash. */
+export const ownerKey = (principal: Principal) =>
+  principal._tag === "Passthrough" ? `token:${principal.tokenKey}` : `user:${principal.userId}`;

@@ -2,7 +2,6 @@ import * as McpServer from "effect/ai/McpServer";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
@@ -12,7 +11,9 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import { ownerKey } from "../auth/principal.ts";
 import type { Principal } from "../auth/principal.ts";
+import { isoAt } from "../timestamp.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import type { EventCallback } from "../events/event.ts";
 import { EventSource } from "../events/EventSource.ts";
@@ -41,7 +42,6 @@ interface Entry {
 }
 
 const utf8 = new TextEncoder();
-const isoAt = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 
 export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   const config = yield* ServerConfig;
@@ -121,7 +121,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
 
   const owned = Effect.fn("Subscriptions.owned")(function* (principal: Principal, id: string) {
     const entry = (yield* Ref.get(entries)).get(id);
-    if (entry === undefined || entry.owner !== ownerOf(principal)) {
+    if (entry === undefined || entry.owner !== ownerKey(principal)) {
       return yield* new SubscriptionNotFound({ message: `no subscription ${id}`, id });
     }
     return entry;
@@ -146,7 +146,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
         reason: "NoAppToken",
       });
     }
-    const owner = ownerOf(principal);
+    const owner = ownerKey(principal);
     const current = yield* Ref.get(entries);
     if (
       [...current.values()].filter((entry) => entry.owner === owner).length >=
@@ -206,9 +206,5 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
 
   return Subscriptions.of({ subscribe, unsubscribe, read });
 });
-
-/** Passthrough subscriptions belong to the user token that created them. */
-const ownerOf = (principal: Principal) =>
-  principal._tag === "Passthrough" ? `token:${principal.tokenKey}` : `user:${principal.userId}`;
 
 export const SubscriptionsLive = Layer.effect(Subscriptions, makeSubscriptions());

@@ -13,6 +13,11 @@ export const Target = Schema.Union([
   Schema.TaggedStruct("Mentions", {}),
   /** Messages in the subscriber's direct messages. */
   Schema.TaggedStruct("DirectMessages", {}),
+  /**
+   * Everything addressed to the subscriber: direct messages, mentions, replies in threads they took
+   * part in since subscribing, and reactions to their messages.
+   */
+  Schema.TaggedStruct("AddressedToMe", {}),
 ]);
 export type Target = typeof Target.Type;
 
@@ -86,8 +91,57 @@ export const matches = (target: Target, filters: Filters, viewer: Viewer, event:
     Match.tagsExhaustive({
       Channel: (channel) => channelOf(event) === channel.channel,
       Thread: (thread) => channelOf(event) === thread.channel && timestampsOf(event).includes(thread.threadTs),
-      Mentions: () => textOf(event)?.includes(`<@${viewer.userId}>`) === true,
+      Mentions: () => mentions(event, viewer),
       DirectMessages: () => isDirectMessage(event),
+      AddressedToMe: () => isDirectMessage(event) || mentions(event, viewer),
     }),
   );
+};
+
+const mentions = (event: SlackEvent, viewer: Viewer) => textOf(event)?.includes(`<@${viewer.userId}>`) === true;
+
+/** Threads a subscription remembers the subscriber taking part in, as `channel:thread_ts`, newest last. */
+export type ThreadMemory = ReadonlyArray<string>;
+
+const memoryCapacity = 500;
+
+const threadKey = (channel: string, ts: string) => `${channel}:${ts}`;
+
+const remember = (memory: ThreadMemory, key: string): ThreadMemory =>
+  [...memory.filter((entry) => entry !== key), key].slice(-memoryCapacity);
+
+/** The thread a message belongs to; a top-level message is the root of the thread it may start. */
+const threadOf = (event: SlackEvent) =>
+  event.type === "message"
+    ? threadKey(event.channel, event.thread_ts ?? event.message?.thread_ts ?? event.message?.ts ?? event.ts)
+    : undefined;
+
+export interface Routed {
+  readonly matched: boolean;
+  readonly memory: ThreadMemory;
+}
+
+/**
+ * Whether `event` belongs to the subscription, and what it remembers afterwards. Only
+ * `AddressedToMe` keeps memory: threads the subscriber posted or was mentioned in.
+ */
+export const route = (
+  target: Target,
+  filters: Filters,
+  viewer: Viewer,
+  memory: ThreadMemory,
+  event: SlackEvent,
+): Routed => {
+  if (target._tag !== "AddressedToMe") {
+    return { matched: matches(target, filters, viewer, event), memory };
+  }
+  const thread = threadOf(event);
+  const own = actorOf(event) === viewer.userId;
+  const involved = own || mentions(event, viewer);
+  const next = thread !== undefined && involved ? remember(memory, thread) : memory;
+  const inThread = thread !== undefined && memory.includes(thread);
+  const reactionToMine =
+    (event.type === "reaction_added" || event.type === "reaction_removed") && event.item_user === viewer.userId;
+  const addressed = isDirectMessage(event) || mentions(event, viewer) || inThread || reactionToMine;
+  return { matched: addressed && (filters.includeOwn || !own), memory: next };
 };

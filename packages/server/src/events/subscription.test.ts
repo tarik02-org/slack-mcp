@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import type { SlackEvent } from "./event.ts";
-import { matches } from "./subscription.ts";
+import { matches, route } from "./subscription.ts";
 import type { Target } from "./subscription.ts";
 
 const viewer = { teamId: "T1", userId: "U_ME" };
@@ -69,5 +69,56 @@ describe("subscription matching", () => {
     const join: SlackEvent = { type: "member_joined_channel", user: "U_NEW", channel: "C1" };
     expect(matches(channel, others, viewer, join)).toBe(true);
     expect(matches({ _tag: "Channel", channel: "C2" }, others, viewer, join)).toBe(false);
+  });
+});
+
+describe("addressed to me", () => {
+  const addressed: Target = { _tag: "AddressedToMe" };
+  const step = (memory: ReadonlyArray<string>, event: SlackEvent) => route(addressed, others, viewer, memory, event);
+
+  it("delivers DMs and mentions from others", () => {
+    expect(step([], message({ channel: "D1", channel_type: "im" })).matched).toBe(true);
+    expect(step([], message({ text: "hey <@U_ME>" })).matched).toBe(true);
+    expect(step([], message({ text: "hey everyone" })).matched).toBe(false);
+  });
+
+  it("follows threads the subscriber posts in, not their own messages", () => {
+    const posted = step([], message({ user: "U_ME", thread_ts: "100.000" }));
+    expect(posted.matched).toBe(false);
+    expect(step(posted.memory, message({ thread_ts: "100.000" })).matched).toBe(true);
+    expect(step(posted.memory, message({ thread_ts: "100.000", channel: "C2" })).matched).toBe(false);
+  });
+
+  it("follows the thread a top-level message of the subscriber starts", () => {
+    const root = step([], message({ user: "U_ME", ts: "500.000" }));
+    expect(step(root.memory, message({ thread_ts: "500.000" })).matched).toBe(true);
+  });
+
+  it("follows threads the subscriber was mentioned in", () => {
+    const mentioned = step([], message({ thread_ts: "100.000", text: "<@U_ME> thoughts?" }));
+    expect(mentioned.matched).toBe(true);
+    expect(step(mentioned.memory, message({ thread_ts: "100.000", text: "follow-up" })).matched).toBe(true);
+  });
+
+  it("delivers reactions to the subscriber's messages", () => {
+    const reaction: SlackEvent = {
+      type: "reaction_added",
+      user: "U_OTHER",
+      reaction: "tada",
+      item_user: "U_ME",
+      item: { type: "message", channel: "C1", ts: "100.000" },
+      event_ts: "300.000",
+    };
+    expect(step([], reaction).matched).toBe(true);
+  });
+
+  it("forgets the oldest threads beyond its capacity", () => {
+    let memory: ReadonlyArray<string> = [];
+    for (let index = 0; index < 501; index++) {
+      memory = step(memory, message({ user: "U_ME", ts: `${index}.000` })).memory;
+    }
+    expect(memory).toHaveLength(500);
+    expect(step(memory, message({ thread_ts: "0.000" })).matched).toBe(false);
+    expect(step(memory, message({ thread_ts: "500.000" })).matched).toBe(true);
   });
 });
