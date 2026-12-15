@@ -2,22 +2,16 @@
   "name": "@slack-mcp/worker",
   "version": "0.0.0",
   "private": true,
-  "description": "The Slack MCP server on Cloudflare Workers: stateless MCP, D1, the HTTP Events API, cron for delivery and the sweep.",
+  "description": "The server for request-scoped hosts: stateless MCP over fetch and Web Crypto; hosts add storage, config and waitUntil.",
   "type": "module",
   "sideEffects": false,
-  "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+  "exports": {
+    "./*": "./src/*.ts",
+    "./package.json": "./package.json"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "catalog:",
-    "@effect/sql-d1": "catalog:",
     "@slack-mcp/core": "workspace:*",
-    "better-auth": "catalog:",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@cloudflare/workers-types": "catalog:",
-    "wrangler": "catalog:"
   }
 }

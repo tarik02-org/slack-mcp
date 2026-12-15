@@ -166,26 +166,34 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
 
 ```
 packages/
-  slack/                     @slack-mcp/slack: the Slack client, no server knowledge (lint-enforced)
+  slack/        @slack-mcp/slack: the Slack client, no server knowledge (lint-enforced)
     codegen/                 SDK declarations → Effect Schemas; overrides.ts lists the 26 emitted methods
     src/web/**               generated — do not edit
-    src/endpoint.ts, error.ts, credential.ts, SlackClient(Live).ts, rate-limit.ts, socket-mode.ts
-  server/                    @slack-mcp/server
+    src/endpoint.ts, error.ts, credential.ts, SlackClient(Live).ts, rate-limit.ts, socket-mode.ts, telemetry.ts
+  core/         @slack-mcp/core: the domain, runtime-agnostic (imports no runtime package; lint-enforced)
     src/config/              YAML + secret tags, schema, ServerConfig
-    src/auth/                Principal, PassthroughAuth, HostedAuth (Better Auth), UserTokens, hosted identity
-                             better-auth.ts: platform seam (node:sqlite for Kysely), slack-sign-in plugin
-    src/http/                PrincipalMiddleware, routes (health, secret claims, Events API), hosted-routes
-    src/mcp/                 McpLive, SubscriptionEvents (resource + Events extension), tools/*
-    src/events/              SlackEvent, routing, backfill, EventSource, EventAuthorizations
-    src/subscriptions/       Subscriptions(Live): feeds, dedupe, fan-out, routing, sinks, ending, sweep
-    src/mentions/            @handle rewriting, MemberDirectory
-    src/attribution/, src/signing/, src/crypto/ (SecretBox), src/webhook/ (egress, delivery, worker)
-    src/storage/             the only importer of effect/sql: SqlLive, migrations, Webhook/Subscription/Installation stores
+    src/auth/                Principal, PassthroughAuth, HostedAuth (Better Auth on AuthDatabase), UserTokens
+    src/http/                PrincipalMiddleware, ClientPreferencesMiddleware, routes, hosted-routes
+    src/mcp/                 McpLive / McpStatelessLive, registrations, preferences, telemetry, tools/*
+    src/events/              SlackEvent, routing, backfill, EventSource (Socket Mode or none), EventAuthorizations
+    src/subscriptions/       Subscriptions(Live): dedupe, fan-out, routing, sinks, ending; ingest, runFeeds, sweep
+    src/webhook/             egress policy, delivery state machine, DeliveryWorker (tick), Webhooks
+    src/storage/             repositories on SqlClient + SqlAtomic, migrations (each runtime runs them)
+    src/observability/, src/mentions/, src/attribution/, src/signing/, src/crypto/, Background.ts, services.ts
+  server/       @slack-mcp/server: the Node runtime — HTTP (sessionful or stateless) and stdio; SQLite,
+                the pinned egress client, node:sqlite for Better Auth, background loops; SEA binaries, image
+  worker/       @slack-mcp/worker: the request-scoped server for any fetch host — stateless MCP, fetch
+                egress, Web Crypto, no Socket Mode; config from YAML text, migrations without transactions
+  cloudflare/   @slack-mcp/cloudflare: the worker on Cloudflare via Alchemy (D1, cron, waitUntil); alchemy.run.ts
+  ci/, infra/   CI steps (Effect CLI) and the preview comment (Alchemy)
 patches/                     effect, @effect/sql-sqlite-node (section 11)
 ```
 
-Platform seams (listed in `vite.config.ts`): `main.ts` (`createServer`),
-`auth/better-auth.ts` (`node:sqlite`).
+Platform seams (listed in `vite.config.ts`): `server/src/main.ts` (`createServer`),
+`server/src/auth/AuthDatabaseNode.ts` (`node:sqlite`). Runtimes differ only in what they provide
+under `ServicesLive`: `SqlClient` + `SqlAtomic` (a transaction, or a D1 batch), `AuthDatabase`,
+`EgressClient`, `EventSource`, crypto, `Background` (fork, or `waitUntil`), and who runs
+`runFeeds`, `sweep` and the delivery `tick` (loops in Node, cron and `waitUntil` on Workers).
 
 ### Slack client codegen **[done]**
 
@@ -383,6 +391,15 @@ no OpenTelemetry SDK.
   `dist/server.mjs` (~6.7 MB; Better Auth's lazily loaded dialects are inlined) that runs with
   `node`; `pack:exe` wraps it into a Node SEA single binary (`build/server`, Linux x64 in CI).
 - **Image** **[done]**: the Linux SEA binaries the workflows already build (`pack:exe:linux`, handed over as an artifact) on `gcr.io/distroless/cc-debian13:nonroot`, plus `libatomic` (Node links it; distroless/cc lacks it) copied from the digest-pinned `node:26.13.1-slim`. No install or build inside Docker; per-arch stages only copy, so multi-arch needs no QEMU. Locally: `pack:exe:linux`, then `docker build .`. The database path must be on a writable volume (e.g. `/data`).
+- **Cloudflare Workers** **[done, run locally only]**: `packages/cloudflare` is an Alchemy
+  Effect-native Worker (`Cloudflare.Worker`) and its stack (`alchemy.run.ts`): a D1 database
+  (`Cloudflare.D1.Database`, used through Alchemy's deferred `D1Layer` SQL client and by Better
+  Auth), `Cloudflare.Workers.cron("* * * * *")` for the sweep and retries, `Cloudflare.waitUntil` for
+  work after a response. `SLACK_MCP_CONFIG` holds the YAML; the Worker binds it and every variable
+  it reads with `!env` as secrets at deploy. `pnpm --filter @slack-mcp/cloudflare run dev` runs it
+  on local workerd (`alchemy dev`); `run deploy` needs a Cloudflare profile. State is local
+  (`.alchemy/`) like the preview stack; production wants `Cloudflare.state()`. D1 migrations run in
+  the Worker on the first event, statement by statement (D1 has no transactions). Not yet in CI.
 - Planned (no manifests in this repo yet): one replica (SQLite), one pod via Flux: `Deployment` (`Recreate`), PVC for `/data`, `ConfigMap`
   with `config.yaml`, `Secret`s as files (`!file`) and env (`!env`), `GET /healthz` probes. Hosting
   (DNS, ingress, TLS, Alchemy) comes later.
@@ -442,12 +459,9 @@ Cross-checked against the brief and every later round.
   HTTP-transport apps have no app token, so their events fan out to the listed installation only.
 - **Parity**: message drafts (no public API; section 1). Search is `search.messages` filtered for the
   public-only mode, not the Real-time Search API, so no semantic search.
-- **Serverless (next, planned)**: a Workers entrypoint on `HttpRouter.toWebHandler` and
-  stateless MCP; D1 instead of `node:sqlite` (storage and Better Auth); HTTP Events API only (no
-  Socket Mode); delivery worker and sweep on Cron Triggers or Queues; pushes need Durable Objects;
-  egress reduces to the URL check (no DNS filter on Workers). Goes with splitting the server into a
-  domain package and per-runtime entrypoints (Node HTTP, stdio, Workers), and a persistence package
-  if more than one store backend lands.
+- **Serverless**: Workers has no pushes (no sessions; Durable Objects would hold them), no Socket Mode,
+  and the rate limiter and passthrough limits are per isolate. Webhook first attempts run under
+  `waitUntil` after the request; retries and the sweep wait for the next minute's cron.
 - **stdio**: preferences come from the environment only (no command-line flags); no webhook tools.
 - **Binaries**: no darwin-x64 or Windows builds; macOS binaries are ad-hoc signed, not notarized.
 - **Upstream**: the GET SSE and session-owner patches are written as candidate Effect PRs but not

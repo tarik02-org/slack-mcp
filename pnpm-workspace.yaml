@@ -9,6 +9,7 @@ catalog:
   "@alchemy.run/github": ^2.0.0-beta.88
   "@changesets/cli": ^3.2.0
   alchemy: ^2.0.0-beta.88
+  "@alchemy.run/cloudflare": ^2.0.0-beta.88
   "@better-auth/cimd": ^1.7.30
   "@better-auth/mcp": ^1.7.30
   "@better-auth/oauth-provider": ^1.7.30
@@ -18,7 +19,6 @@ catalog:
   "@effect/sql-sqlite-node": 4.2.1
   "@effect/sql-d1": ^4.2.1
   "@cloudflare/workers-types": ^5.20261214.1
-  wrangler: ^4.173.1
   "@effect/openapi-generator": ^4.2.1
   "@effect/tsgo": ^0.78.0
   "@effect/vitest": ^4.2.1
@@ -36,3 +36,8 @@ minimumReleaseAgeExclude:
 patchedDependencies:
   "@effect/sql-sqlite-node@4.2.1": patches/@effect__sql-sqlite-node@4.2.1.patch
   effect@4.2.1: patches/effect@4.2.1.patch
+
+# Local Workers runtime: workerd and esbuild fetch their binaries in install scripts.
+allowBuilds:
+  esbuild: true
+  workerd: true

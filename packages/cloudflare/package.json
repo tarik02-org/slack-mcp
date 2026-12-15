@@ -1,0 +1,24 @@
+{
+  "name": "@slack-mcp/cloudflare",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Slack MCP server on Cloudflare Workers, deployed with Alchemy: @slack-mcp/worker on D1, cron and waitUntil.",
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "dev": "alchemy dev",
+    "deploy": "alchemy deploy",
+    "destroy": "alchemy destroy"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@effect/sql-d1": "catalog:",
+    "@slack-mcp/core": "workspace:*",
+    "@slack-mcp/worker": "workspace:*",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:"
+  }
+}

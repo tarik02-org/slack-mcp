@@ -22,7 +22,7 @@ const platformSeams: ReadonlyArray<string> = [
   "packages/server/src/auth/AuthDatabaseNode.ts",
 ];
 
-const packages = ["slack", "core", "server", "worker"];
+const packages = ["slack", "core", "server", "worker", "cloudflare"];
 
 const noNodeImports = {
   group: ["node:*"],
@@ -43,14 +43,20 @@ const noRelativeIntoPackages = {
 
 /** The Slack client knows nothing of the server. */
 const slackBoundary = {
-  regex: "^@slack-mcp/(core|server|worker)(/|$)",
+  regex: "^@slack-mcp/(core|server|worker|cloudflare)(/|$)",
   message: "@slack-mcp/slack imports no other workspace package",
 };
 
 /** The domain knows no runtime: runtimes import it, never the other way. */
 const coreBoundary = {
-  regex: "^@slack-mcp/(server|worker)(/|$)",
+  regex: "^@slack-mcp/(server|worker|cloudflare)(/|$)",
   message: "@slack-mcp/core is runtime-agnostic; it imports no runtime package",
+};
+
+/** The request-scoped server is host-agnostic: hosts (Cloudflare, …) adapt it, never the other way. */
+const workerBoundary = {
+  regex: "^(@slack-mcp/(server|cloudflare)|alchemy|@alchemy\\.run/|@cloudflare/|@effect/platform-|@effect/sql-)",
+  message: "@slack-mcp/worker runs on any fetch host; platform bindings belong to the host package",
 };
 
 /** The codegen reads the SDK's declarations; nothing at runtime may depend on the SDK. */
@@ -136,8 +142,14 @@ export default defineConfig({
         },
       },
       {
-        // Cloudflare declares its bindings (D1Database) as abstract classes; the runtime hands in instances.
         files: ["packages/worker/src/**"],
+        rules: {
+          "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages, noSlackSdk, workerBoundary]),
+        },
+      },
+      {
+        // Cloudflare declares its bindings (D1Database) as abstract classes; the runtime hands in instances.
+        files: ["packages/worker/src/**", "packages/cloudflare/src/**"],
         rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
       },
       {

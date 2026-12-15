@@ -7,8 +7,12 @@ event subscriptions and webhooks. Design: [`docs/design.md`](docs/design.md).
 
 - `packages/slack`: generated Slack Web API client (`src/web/**`, do not edit by hand) plus hand-written
   transport, errors, and Socket Mode. Regenerate with `pnpm generate`; the lint task fails on drift.
-- `packages/server`: the MCP server (config, passthrough and hosted auth, tools, events, storage, webhooks).
-  Hosted sign-in is Better Auth (`src/auth/better-auth.ts`); Slack OAuth is the only way in.
+- `packages/core`: the domain (config, passthrough and hosted auth, tools, events, subscriptions, storage
+  repositories, webhooks), runtime-agnostic. Hosted sign-in is Better Auth (`src/auth/better-auth.ts`);
+  Slack OAuth is the only way in. Runtimes provide the platform under `src/services.ts`.
+- `packages/server`: the Node runtime (HTTP, stdio, SQLite, pinned egress); the SEA binaries and image.
+- `packages/worker`: the request-scoped server for any fetch host (stateless MCP, fetch egress, Web Crypto).
+- `packages/cloudflare`: `worker` on Cloudflare via Alchemy (D1, cron, waitUntil); `run dev` runs it locally.
 
 ## Commands
 

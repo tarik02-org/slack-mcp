@@ -47,7 +47,16 @@ export const EgressClientFetch = Layer.effect(
         HttpClientRequest.bodyText(body, headers["content-type"]),
       );
       return yield* client.execute(request).pipe(
-        Effect.flatMap((response) => Effect.as(Stream.runDrain(response.stream), response.status)),
+        Effect.flatMap((response) =>
+          Stream.runDrain(response.stream).pipe(
+            // A 204 (or any empty answer) has no body to drain.
+            Effect.catchIf(
+              (error) => error.reason._tag === "EmptyBodyError",
+              () => Effect.void,
+            ),
+            Effect.as(response.status),
+          ),
+        ),
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         Effect.timeout(timeout),
         Effect.mapError((cause) => new EgressUnreachable({ message: `cannot reach ${new URL(url).host}`, cause })),

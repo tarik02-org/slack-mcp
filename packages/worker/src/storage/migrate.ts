@@ -1,17 +1,14 @@
 /**
- * Storage on D1: the Effect SQL client, `SqlAtomic` as one atomic batch, and the schema migrations.
- * D1 has no interactive transactions, so migrations run statement by statement, each recorded once
- * it succeeds, in the table Effect's migrator uses (`effect_sql_migrations`).
+ * The schema migrations for databases without transactions (D1): each migration runs statement by
+ * statement and is recorded once it succeeds, in the table Effect's migrator uses
+ * (`effect_sql_migrations`), so the history stays compatible.
  */
-import type { D1Database } from "@cloudflare/workers-types";
-import * as D1Client from "@effect/sql-d1/D1Client";
 import { migrations } from "@slack-mcp/core/storage/migrations";
-import { SqlAtomic } from "@slack-mcp/core/storage/SqlAtomic";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-const migrate = Effect.gen(function* () {
+export const migrate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE IF NOT EXISTS effect_sql_migrations (
     migration_id integer PRIMARY KEY NOT NULL,
@@ -32,10 +29,4 @@ const migrate = Effect.gen(function* () {
   }
 });
 
-const SqlAtomicD1 = Layer.effect(
-  SqlAtomic,
-  Effect.map(Effect.service(D1Client.D1Client), (d1) => SqlAtomic.of({ run: (statements) => d1.batch(statements) })),
-);
-
-export const D1Live = (db: D1Database) =>
-  Layer.mergeAll(SqlAtomicD1, Layer.effectDiscard(migrate)).pipe(Layer.provideMerge(D1Client.layer({ db })));
+export const MigrationsLive = Layer.effectDiscard(migrate);
