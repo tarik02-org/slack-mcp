@@ -12,6 +12,7 @@ event subscriptions and webhooks. Design: [`docs/design.md`](docs/design.md).
 ## Commands
 
 - `pnpm install`, `pnpm check` (lint + type-check + tests), `pnpm generate`, `pnpm start`.
+- Packaging: `pnpm --filter @slack-mcp/server run pack` (one bundled `dist/server.mjs`), `run pack:exe` (single binary in `build/`).
 - Toolchain: `mise install` (Node 26, pnpm 12).
 
 ## House rules
@@ -28,6 +29,8 @@ event subscriptions and webhooks. Design: [`docs/design.md`](docs/design.md).
 - Decode every boundary with `Schema`; build decoders once at module level.
 - Secrets are `Redacted` in memory, encrypted at rest, and never in logs, error messages or tool output.
 - Only `packages/server/src/storage` imports `effect/sql` (enforced by lint).
-- Tests: `@effect/vitest`, pure logic only (signatures, egress checks, footer injection, config tags). Fake
-  only at the network boundary; never mock Slack internals.
+- Tests: `@effect/vitest`, pure logic and the webhook delivery state machine only (signatures, egress checks,
+  footer, config tags, routing, mentions). Fake only at the network boundary; never mock Slack internals.
+- Patched dependencies live in `patches/` and are pinned exactly in the catalog; each patch says why
+  (`docs/design.md` section 11). Bumping `effect` or `@effect/sql-sqlite-node` means re-porting the patch.
 - Commit messages: concise, lowercase.
