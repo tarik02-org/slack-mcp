@@ -1,6 +1,11 @@
 name: Setup
 description: Toolchain from mise.toml (Node, pnpm, CI tools) and the workspace's dependencies.
 
+inputs:
+  filter:
+    description: Install only these workspace packages and their dependencies (a pnpm `--filter`); all when empty.
+    default: ""
+
 runs:
   using: composite
 
@@ -22,4 +27,6 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: pnpm install --frozen-lockfile
+      run: pnpm install --frozen-lockfile ${FILTER:+--filter "$FILTER"}
+      env:
+        FILTER: ${{ inputs.filter }}

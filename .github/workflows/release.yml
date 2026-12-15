@@ -45,7 +45,9 @@ jobs:
       - name: Tag the release
         id: tag
         if: steps.changesets.outputs.hasChangesets == 'false'
-        run: scripts/ci/tag-release.sh
+        run: node packages/ci/src/main.ts tag-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   binaries:
     name: Binaries (${{ matrix.name }})
@@ -81,7 +83,7 @@ jobs:
         run: pnpm --filter @slack-mcp/server run ${{ matrix.pack }}
 
       - name: Collect the assets
-        run: scripts/ci/collect-binaries.sh "${{ needs.version.outputs.version }}"
+        run: node packages/ci/src/main.ts collect-binaries "${{ needs.version.outputs.version }}"
 
       - name: Keep only the binaries on macOS
         if: runner.os == 'macOS'
@@ -146,6 +148,11 @@ jobs:
         with:
           ref: v${{ needs.version.outputs.version }}
 
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          filter: "@slack-mcp/ci"
+
       - name: Download the assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -154,6 +161,6 @@ jobs:
           path: out/
 
       - name: Publish the release
-        run: scripts/ci/publish-release.sh "${{ needs.version.outputs.version }}"
+        run: node packages/ci/src/main.ts publish-release "${{ needs.version.outputs.version }}"
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}

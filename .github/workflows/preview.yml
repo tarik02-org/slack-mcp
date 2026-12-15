@@ -44,7 +44,7 @@ jobs:
         run: pnpm --filter @slack-mcp/server run pack:exe
 
       - name: Collect the assets
-        run: scripts/ci/collect-binaries.sh "pr-${PR_NUMBER}"
+        run: node packages/ci/src/main.ts collect-binaries "pr-${PR_NUMBER}"
 
       - name: Upload the assets
         id: artifacts
@@ -127,9 +127,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Delete the preview image
-        run: scripts/ci/delete-preview-image.sh "$PR_NUMBER"
+        run: node packages/ci/src/main.ts delete-preview-image "$PR_NUMBER"
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       # TODO(hosting): delete the PR's environment.
 

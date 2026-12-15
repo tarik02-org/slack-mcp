@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/experimental-api-usage, effecttsgo/unstable-api-usage -- Effect's Dns is the platform DNS service; experimental in 4.2.
 /**
  * Webhook egress over Effect's undici HttpClient. The dispatcher's `connect.lookup` resolves with
  * Effect `Dns` and hands the socket only addresses the policy admits, so the check and the

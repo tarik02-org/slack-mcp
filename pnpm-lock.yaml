@@ -273,6 +273,15 @@ importers:
         specifier: 'catalog:'
         version: 1.10.0(@types/node@26.6.12)(@vitest/ui@5.1.2)(typescript@7.0.2)(yaml@2.9.1)
 
+  packages/ci:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1(patch_hash=5260b540d295f2a96609717f338b7e9c6887a2b3baccaf2a7d8b209ecc324770))(redis@6.4.0)
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1(patch_hash=5260b540d295f2a96609717f338b7e9c6887a2b3baccaf2a7d8b209ecc324770)
+
   packages/infra:
     dependencies:
       '@alchemy.run/github':

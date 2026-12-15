@@ -30,6 +30,3 @@ jobs:
 
       - name: Lint the workflows
         run: actionlint
-
-      - name: Lint the CI scripts
-        run: shellcheck scripts/ci/*.sh

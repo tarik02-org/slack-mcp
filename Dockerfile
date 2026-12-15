@@ -20,6 +20,7 @@ COPY patches patches
 COPY packages/slack/package.json packages/slack/package.json
 COPY packages/server/package.json packages/server/package.json
 COPY packages/infra/package.json packages/infra/package.json
+COPY packages/ci/package.json packages/ci/package.json
 
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter "@slack-mcp/server..."

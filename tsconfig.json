@@ -31,6 +31,8 @@
         // Diagnostics come from the lint pass (effect-tsgo + Oxlint), not the editor plugin.
         "diagnostics": false,
         // Unstable modules the project has chosen to depend on; anything new still warns.
+        // Experimental modules the project has chosen to depend on.
+        "allowedExperimentalApis": ["@effect/platform-node/NodeDns", "effect/net/Dns"],
         "allowedUnstableApis": [
           "@effect/openapi-generator/JsonSchemaGenerator",
           "@effect/platform-node-shared/NodeCrypto",
@@ -49,6 +51,7 @@
           "effect/ai/McpServer",
           "effect/ai/Tool",
           "effect/ai/Toolkit",
+          "effect/cli/Argument",
           "effect/cli/Command",
           "effect/cli/Flag",
           "effect/crypto/Aead",
@@ -79,6 +82,7 @@
           "effect/sql/Statement",
           "@effect/sql-sqlite-node/SqliteClient",
           "@effect/sql-sqlite-node/SqliteMigrator",
+          "effect/net/NetAddress",
           "effect/socket/Socket"
         ]
       }
