@@ -9,6 +9,8 @@ export default defineConfig({
     format: "esm",
     // One self-contained file: every dependency is bundled; only Node's built-ins stay imports.
     deps: { alwaysBundle: [/.*/], onlyBundle: false },
+    // Better Auth loads database dialects lazily; inlined, the bundle stays one file.
+    outputOptions: { codeSplitting: false },
     minify: false,
     sourcemap: false,
   },
