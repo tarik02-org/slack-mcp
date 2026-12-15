@@ -85,6 +85,7 @@
           "effect/net/NetAddress",
           "effect/observability/Otlp",
           "effect/observability/PrometheusMetrics",
+          "effect/sql/SqlConnection",
           "effect/socket/Socket"
         ]
       }

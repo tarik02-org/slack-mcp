@@ -11,6 +11,7 @@ import { EventSourceLive } from "./events/EventSourceLive.ts";
 import { SlackCallsLive } from "./mcp/tools/SlackCallsLive.ts";
 import { MemberDirectoryLive } from "./mentions/MemberDirectoryLive.ts";
 import { InstallationStoreLive } from "./storage/InstallationStoreLive.ts";
+import { SqlAtomicLive } from "./storage/SqlAtomicLive.ts";
 import { SqlLive } from "./storage/SqlLive.ts";
 import { SubscriptionStoreLive } from "./storage/SubscriptionStoreLive.ts";
 import { WebhookStoreLive } from "./storage/WebhookStoreLive.ts";
@@ -19,6 +20,7 @@ import { EgressClientLive } from "./webhook/EgressClientLive.ts";
 import { WebhooksLive } from "./webhook/WebhooksLive.ts";
 
 const StorageLive = Layer.mergeAll(WebhookStoreLive, SubscriptionStoreLive, InstallationStoreLive).pipe(
+  Layer.provide(SqlAtomicLive),
   Layer.provideMerge(SqlLive),
 );
 

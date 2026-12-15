@@ -10,6 +10,7 @@ import { DeliveredEventJson, EndReason, Sinks, SubscriptionMode, subscriptionUri
 import type { DeliveredEvent, SubscriptionRecord } from "../subscriptions/schema.ts";
 import { isoAt } from "../timestamp.ts";
 import { failing } from "./failing.ts";
+import { SqlAtomic } from "./SqlAtomic.ts";
 import { SubscriptionStore } from "./SubscriptionStore.ts";
 
 const Row = Schema.Struct({
@@ -61,6 +62,7 @@ const toRecord = (row: typeof Row.Type): SubscriptionRecord => ({
 
 export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const atomic = yield* SqlAtomic;
   const columns = sql`id, owner, mode, app_id AS "appId", team_id AS "teamId", user_id AS "userId", target, filters,
     sinks, status, ended_reason AS "endedReason", lifetime_ms AS "lifetimeMillis", expires_at AS "expiresAt", memory,
     read_cursor AS "readCursor"`;
@@ -130,21 +132,24 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
     yield* sql`UPDATE subscription SET memory = ${yield* encodeJson(memory)} WHERE id = ${id}`;
   }, failing("subscription.memory"));
 
-  const append = (id: string, delivered: DeliveredEvent, receivedAt: number, capacity: number) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const event = yield* encodeDelivered(delivered);
-          const [row] =
-            yield* sql`UPDATE subscription SET next_seq = next_seq + 1 WHERE id = ${id} RETURNING next_seq - 1 AS seq`;
-          const seq = Number(row?.["seq"] ?? 0);
-          yield* sql`INSERT INTO inbox_event (subscription_id, seq, event_id, event, received_at)
-                     VALUES (${id}, ${seq}, ${delivered.eventId}, ${event}, ${receivedAt})`;
-          yield* sql`DELETE FROM inbox_event WHERE subscription_id = ${id} AND seq <= ${seq - capacity}`;
-          return seq;
-        }),
-      )
-      .pipe(failing("inbox.append"));
+  const append = Effect.fn("SubscriptionStore.append")(function* (
+    id: string,
+    delivered: DeliveredEvent,
+    receivedAt: number,
+    capacity: number,
+  ) {
+    const event = yield* encodeDelivered(delivered);
+    // One atomic step: take the next sequence number, store the event under it, drop what falls out.
+    const results = yield* atomic.run([
+      sql`UPDATE subscription SET next_seq = next_seq + 1 WHERE id = ${id}`,
+      sql`INSERT INTO inbox_event (subscription_id, seq, event_id, event, received_at)
+          SELECT id, next_seq - 1, ${delivered.eventId}, ${event}, ${receivedAt} FROM subscription WHERE id = ${id}`,
+      sql`DELETE FROM inbox_event WHERE subscription_id = ${id}
+          AND seq <= (SELECT next_seq - 1 FROM subscription WHERE id = ${id}) - ${capacity}`,
+      sql`SELECT next_seq - 1 AS seq FROM subscription WHERE id = ${id}`,
+    ]);
+    return Number(results.at(-1)?.[0]?.["seq"] ?? 0);
+  }, failing("inbox.append"));
 
   const readSince = Effect.fn("SubscriptionStore.readSince")(function* (id: string, afterSeq: number, limit: number) {
     const rows = yield* inboxRows({ id, after: afterSeq, limit });

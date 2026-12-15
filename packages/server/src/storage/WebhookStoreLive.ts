@@ -8,6 +8,7 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import type { DeliveryState, WebhookHealth } from "../webhook/delivery.ts";
 import { Delivery, DeliveryAttempt, Webhook } from "../webhook/schema.ts";
 import { failing } from "./failing.ts";
+import { SqlAtomic } from "./SqlAtomic.ts";
 import { WebhookStore } from "./WebhookStore.ts";
 import type { NewDelivery, StoredWebhook } from "./WebhookStore.ts";
 
@@ -35,6 +36,7 @@ const toStored = (row: typeof WebhookRow.Type): StoredWebhook => ({
 
 export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const atomic = yield* SqlAtomic;
 
   const webhookColumns = sql`id, owner, url, format, active, consecutive_failures AS "consecutiveFailures", created_at AS "createdAt", secret AS "sealedSecret"`;
   const deliveryColumns = sql`id, webhook_id AS "webhookId", event_id AS "eventId", event_type AS "eventType", status, attempts, next_attempt_at AS "nextAttemptAt", created_at AS "createdAt"`;
@@ -100,13 +102,11 @@ export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
     sql`UPDATE webhook SET secret = ${sealedSecret} WHERE id = ${id}`.pipe(Effect.asVoid, failing("webhook.secret"));
 
   const putClaim = (webhookId: string, nonceHash: string, expiresAt: number) =>
-    sql
-      .withTransaction(
-        Effect.andThen(
-          sql`DELETE FROM webhook_secret_claim WHERE webhook_id = ${webhookId}`,
-          sql`INSERT INTO webhook_secret_claim (nonce_hash, webhook_id, expires_at) VALUES (${nonceHash}, ${webhookId}, ${expiresAt})`,
-        ),
-      )
+    atomic
+      .run([
+        sql`DELETE FROM webhook_secret_claim WHERE webhook_id = ${webhookId}`,
+        sql`INSERT INTO webhook_secret_claim (nonce_hash, webhook_id, expires_at) VALUES (${nonceHash}, ${webhookId}, ${expiresAt})`,
+      ])
       .pipe(Effect.asVoid, failing("claim.put"));
 
   const takeClaim = (nonceHash: string, now: number) =>
@@ -137,26 +137,23 @@ export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
     );
 
   const recordAttempt = (delivery: Delivery, attempt: DeliveryAttempt, next: DeliveryState, health: WebhookHealth) =>
-    sql
-      .withTransaction(
-        Effect.all(
-          [
-            sql`INSERT INTO webhook_attempt (delivery_id, attempt, at, outcome, status, duration_ms)
-                VALUES (${delivery.id}, ${attempt.attempt}, ${attempt.at}, ${attempt.outcome}, ${attempt.status}, ${attempt.durationMillis})`,
-            sql`UPDATE webhook_delivery SET status = ${next.status}, attempts = ${next.attempts}, next_attempt_at = ${next.nextAttemptAt}
-                WHERE id = ${delivery.id}`,
-            sql`UPDATE webhook SET active = ${health.active ? 1 : 0}, consecutive_failures = ${health.consecutiveFailures}
-                WHERE id = ${delivery.webhookId}`,
-            // A deactivated webhook's queue is abandoned rather than retried later.
-            health.active
-              ? Effect.void
-              : sql`UPDATE webhook_delivery SET status = 'Dead', next_attempt_at = NULL
-                    WHERE webhook_id = ${delivery.webhookId} AND status = 'Pending'`,
-          ],
-          { discard: true },
-        ),
-      )
-      .pipe(failing("delivery.record"));
+    atomic
+      .run([
+        sql`INSERT INTO webhook_attempt (delivery_id, attempt, at, outcome, status, duration_ms)
+            VALUES (${delivery.id}, ${attempt.attempt}, ${attempt.at}, ${attempt.outcome}, ${attempt.status}, ${attempt.durationMillis})`,
+        sql`UPDATE webhook_delivery SET status = ${next.status}, attempts = ${next.attempts}, next_attempt_at = ${next.nextAttemptAt}
+            WHERE id = ${delivery.id}`,
+        sql`UPDATE webhook SET active = ${health.active ? 1 : 0}, consecutive_failures = ${health.consecutiveFailures}
+            WHERE id = ${delivery.webhookId}`,
+        // A deactivated webhook's queue is abandoned rather than retried later.
+        ...(health.active
+          ? []
+          : [
+              sql`UPDATE webhook_delivery SET status = 'Dead', next_attempt_at = NULL
+                  WHERE webhook_id = ${delivery.webhookId} AND status = 'Pending'`,
+            ]),
+      ])
+      .pipe(Effect.asVoid, failing("delivery.record"));
 
   const deliveries = Effect.fn("WebhookStore.deliveries")(function* (webhookId: string, limit: number) {
     const rows = yield* deliveryRows({ webhookId, limit });
