@@ -1,0 +1,102 @@
+/**
+ * The configuration file's shape. It is built twice from one factory: with `SecretRef` secrets to
+ * validate the file before any secret is read, and with `Redacted` secrets for the resolved value.
+ */
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { Secret, SecretRef } from "./secret.ts";
+
+const withDefault =
+  <S extends Schema.Top>(value: S["Encoded"]) =>
+  (schema: S) =>
+    schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
+
+/** `A0CPGBNNY10`. */
+export const AppId = Schema.String.check(Schema.isPattern(/^A[A-Z0-9]+$/));
+
+export const AttributionPolicy = Schema.Struct({
+  /** mrkdwn of the footer context block; `{appName}` is replaced with the app's name. */
+  footer: Schema.String.pipe(withDefault("*Sent using* {appName}")),
+});
+export type AttributionPolicy = typeof AttributionPolicy.Type;
+
+export const PassthroughLimits = Schema.Struct({
+  /** Tool calls per second, per Slack token and per client IP. */
+  requestsPerSecond: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(5)),
+  /** Socket Mode connections per app token (Slack allows 10). */
+  maxSockets: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(1)),
+  /** Live subscriptions per Slack token. */
+  maxSubscriptions: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(20)),
+  /** MCP sessions per Slack token. */
+  maxSessions: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(5)),
+});
+
+export const EgressRule = Schema.Union([
+  Schema.Struct({ cidr: Schema.String, allowHttp: Schema.Boolean.pipe(withDefault(false)) }),
+  Schema.Struct({ host: Schema.String, allowHttp: Schema.Boolean.pipe(withDefault(false)) }),
+]);
+export type EgressRule = typeof EgressRule.Type;
+
+const make = <S extends Schema.Top>(secret: S) => {
+  const EventTransport = Schema.Union([
+    Schema.TaggedStruct("SocketMode", { appToken: secret }),
+    Schema.TaggedStruct("Http", { signingSecret: secret }),
+    Schema.TaggedStruct("None", {}),
+  ]);
+
+  const SlackApp = Schema.Struct({
+    id: AppId,
+    name: Schema.String,
+    clientId: Schema.String,
+    clientSecret: secret,
+    userScopes: Schema.Array(Schema.String),
+    events: EventTransport,
+    attribution: AttributionPolicy.pipe(withDefault({})),
+  });
+
+  const Server = Schema.Struct({
+    /** The URL clients reach this server at; OAuth redirects and webhook links are built on it. */
+    publicUrl: Schema.String,
+    host: Schema.String.pipe(withDefault("0.0.0.0")),
+    port: Schema.Int.pipe(withDefault(8080)),
+    /** SQLite file of hosted mode. */
+    database: Schema.String.pipe(withDefault("./data/slack-mcp.sqlite")),
+    /** AES-256-GCM key (base64, 32 bytes) for tokens and webhook secrets at rest. Required by hosted mode. */
+    encryptionKey: Schema.optionalKey(secret),
+  });
+
+  const Passthrough = Schema.Struct({
+    enabled: Schema.Boolean.pipe(withDefault(true)),
+    /** App ids whose user tokens may connect; empty allows any app. */
+    allowedApps: Schema.Array(AppId).pipe(withDefault([])),
+    limits: PassthroughLimits.pipe(withDefault({})),
+    attribution: AttributionPolicy.pipe(withDefault({})),
+  });
+
+  const Webhooks = Schema.Struct({
+    egress: Schema.Struct({ allow: Schema.Array(EgressRule).pipe(withDefault([])) }).pipe(withDefault({})),
+    retry: Schema.Struct({
+      maxAttempts: Schema.Int.pipe(withDefault(8)),
+      initialDelaySeconds: Schema.Int.pipe(withDefault(10)),
+      /** Consecutive failed deliveries after which a webhook is deactivated. */
+      deactivateAfter: Schema.Int.pipe(withDefault(20)),
+    }).pipe(withDefault({})),
+  });
+
+  return Schema.Struct({
+    server: Server,
+    apps: Schema.Array(SlackApp).pipe(withDefault([])),
+    passthrough: Passthrough.pipe(withDefault({})),
+    webhooks: Webhooks.pipe(withDefault({})),
+  });
+};
+
+/** The file as written: secrets are references. */
+export const RawAppConfig = make(SecretRef);
+
+/** The resolved configuration: secrets are `Redacted`. */
+export const AppConfig = make(Secret);
+export type AppConfig = typeof AppConfig.Type;
+export type SlackApp = AppConfig["apps"][number];
+export type EventTransport = SlackApp["events"];
