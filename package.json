@@ -4,8 +4,6 @@
   "type": "module",
   "scripts": {
     "check": "vp run lint && vp run test",
-    "lint": "vp run lint",
-    "test": "vp run test",
     "generate": "pnpm --filter @slack-mcp/slack generate",
     "start": "pnpm --filter @slack-mcp/server start"
   },
