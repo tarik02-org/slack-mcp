@@ -56,6 +56,13 @@ Read tools return messages as Slack sends them plus a `mentions` map (`U…` →
   A client block with that `block_id` is dropped, so it can be neither spoofed nor duplicated; a
   message holds at most 49 client blocks. The "Sent with" chip needs `mcp_app`, which only
   mcp.slack.com can set: out of scope.
+  The text is the app's `attribution.footer` (default `*Sent using* {appName}`). A client may
+  replace the text, never drop the footer, when `attribution.clientOverride` is on; it defaults to on
+  when no `footer` is configured.
+- **Client preferences** **[done]**: query parameters on the MCP URL, else `X-Slack-MCP-<Name>`
+  headers: `tools=a,b` and `toolsets=reading,search` (the union of both), `read_only=1` (only tools
+  annotated read-only), `attribution=<mrkdwn>`. Hidden tools leave `tools/list` and fail as unknown
+  (`McpServer.visibility`); an unknown tool or toolset name answers 400.
 - **Mention resolution** **[done]**: an `@handle` in `text` (outside code, not part of an email or an
   existing `<@U…>`) becomes `<@U…>` when exactly one member has that username or display name;
   otherwise it stays as written. Directory: `users.list`, cached 10 minutes per token.
@@ -121,7 +128,7 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
 ## 4. Domain model
 
 - **SlackApp** (tenant): `id`, name, client credentials, `EventTransport = SocketMode{appToken} |
-  Http{signingSecret} | None`, `AttributionPolicy{footer}`.
+  Http{signingSecret} | None`, `AttributionPolicy{footer?, clientOverride?}`.
 - **SlackIdentity**: `teamId`, `userId`, `enterpriseId`, `appId`, `appName`.
 - **Principal**: `Passthrough{identity, userToken, appToken?, tokenKey}` | `HostedUser{identity,
   userId}` (Better Auth user). `ownerKey` is the identity (section 2); `tokenKey` (SHA-256) keys rate

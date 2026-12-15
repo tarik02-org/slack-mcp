@@ -6,16 +6,21 @@ import { attribute } from "../../attribution/footer.ts";
 import type { Principal } from "../../auth/principal.ts";
 import type { AppConfig } from "../../config/schema.ts";
 import type { Directory } from "../../mentions/MemberDirectory.ts";
+import type { Preferences } from "../ClientPreferences.ts";
 import { rewriteMentions } from "../../mentions/rewrite.ts";
 import { failWithLog, ToolFailure } from "./failure.ts";
 
 export const Blocks = Schema.Array(Schema.JsonObject);
 
-/** The configured app's attribution, else passthrough's, named after the principal's app. */
-export const attributionOf = (config: AppConfig, principal: Principal) => {
+/**
+ * The footer for the principal's app (else passthrough's policy): the client's text where the policy
+ * allows a client override, else the configured one.
+ */
+export const attributionOf = (config: AppConfig, principal: Principal, requested: string | undefined) => {
   const app = config.apps.find((candidate) => candidate.id === principal.identity.appId);
+  const policy = app?.attribution ?? config.passthrough.attribution;
   return {
-    policy: app?.attribution ?? config.passthrough.attribution,
+    policy: { footer: (policy.clientOverride === true ? requested : undefined) ?? policy.footer },
     appName: app?.name ?? principal.identity.appName ?? "Slack MCP",
   };
 };
@@ -25,11 +30,12 @@ export const compose = Effect.fn("Tools.compose")(function* (
   config: AppConfig,
   principal: Principal,
   directory: Effect.Effect<Directory>,
+  preferences: Preferences,
   message: { readonly text: string | undefined; readonly blocks: ReadonlyArray<Schema.JsonObject> | undefined },
 ) {
   const text =
     message.text?.includes("@") === true ? rewriteMentions(message.text, (yield* directory).handles) : message.text;
-  const { policy, appName } = attributionOf(config, principal);
+  const { policy, appName } = attributionOf(config, principal, preferences.attribution);
   return yield* attribute({ text, blocks: message.blocks }, policy, appName).pipe(
     Effect.catchTag("MessageRejected", (error) =>
       Effect.fail(new ToolFailure({ message: error.message, code: error.reason })),

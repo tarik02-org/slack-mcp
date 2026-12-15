@@ -22,13 +22,15 @@ apps: []
 #      reactions:write, emoji:read, search:read, files:read, files:write, canvases:read, canvases:write,
 #      lists:read, lists:write]
 #    events: { _tag: SocketMode, appToken: !file /run/secrets/bob-agent-xapp }
-#    attribution: { footer: "*Sent using* {appName}" }
+#    # A chosen footer is forced; leave `footer` out to let clients set their own text (`clientOverride`).
+#    attribution: { footer: "*Sent using* {appName}", clientOverride: false }
 
 passthrough:
   enabled: true
   allowedApps: []
   limits: { requestsPerSecond: 5, maxSubscriptions: 20 }
-  attribution: { footer: "*Sent using* {appName}" }
+  # Without `footer`: `*Sent using* {appName}`, and clients may replace the text.
+  attribution: {}
 
 subscriptions:
   backfillDays: 7

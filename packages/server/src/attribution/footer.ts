@@ -5,8 +5,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { AttributionPolicy } from "../config/schema.ts";
-
 /** The block id mcp.slack.com uses for its own footer. */
 export const footerBlockId = "mcp_attribution_footer";
 
@@ -15,6 +13,11 @@ const maxBlocks = 50;
 const maxSectionText = 3000;
 
 export type Block = Schema.JsonObject;
+
+/** The footer text to render, already resolved from the app's policy and the client's preference. */
+export interface Attribution {
+  readonly footer: string;
+}
 
 export interface OutgoingMessage {
   /** mrkdwn; with blocks, the notification fallback. */
@@ -35,7 +38,7 @@ export class MessageRejected extends Schema.TaggedError<MessageRejected, { reado
   },
 ) {}
 
-export const footerBlock = (policy: AttributionPolicy, appName: string): Block => ({
+export const footerBlock = (policy: Attribution, appName: string): Block => ({
   type: "context",
   block_id: footerBlockId,
   elements: [{ type: "mrkdwn", text: policy.footer.replaceAll("{appName}", appName) }],
@@ -58,7 +61,7 @@ const sections = (text: string): ReadonlyArray<Block> => {
 /** `message` with the footer as its last block; text-only messages become sections first. */
 export const attribute = Effect.fn("Attribution.attribute")(function* (
   message: OutgoingMessage,
-  policy: AttributionPolicy,
+  policy: Attribution,
   appName: string,
 ) {
   const own = message.blocks?.filter((block) => block["block_id"] !== footerBlockId);

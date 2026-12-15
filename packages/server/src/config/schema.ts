@@ -4,6 +4,7 @@
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { Secret, SecretRef } from "./secret.ts";
 
@@ -15,10 +16,28 @@ const withDefault =
 /** `A0CPGBNNY10`. */
 export const AppId = Schema.String.check(Schema.isPattern(/^A[A-Z0-9]+$/));
 
+export const defaultFooter = "*Sent using* {appName}";
+
+/**
+ * The attribution footer. `footer` is its mrkdwn (`{appName}` is replaced with the app's name),
+ * `*Sent using* {appName}` when not set. `clientOverride` lets a client replace the text (never drop
+ * the footer); it defaults to on when `footer` is not set, off when the operator chose a footer.
+ */
 export const AttributionPolicy = Schema.Struct({
-  /** mrkdwn of the footer context block; `{appName}` is replaced with the app's name. */
-  footer: Schema.String.pipe(withDefault("*Sent using* {appName}")),
-});
+  footer: Schema.optionalKey(Schema.String),
+  clientOverride: Schema.optionalKey(Schema.Boolean),
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({ footer: Schema.String, clientOverride: Schema.optionalKey(Schema.Boolean) }),
+    SchemaTransformation.transform({
+      decode: (input): { readonly footer: string; readonly clientOverride?: boolean } => ({
+        footer: input.footer ?? defaultFooter,
+        clientOverride: input.clientOverride ?? input.footer === undefined,
+      }),
+      encode: (policy) => policy,
+    }),
+  ),
+);
 export type AttributionPolicy = typeof AttributionPolicy.Type;
 
 export const PassthroughLimits = Schema.Struct({

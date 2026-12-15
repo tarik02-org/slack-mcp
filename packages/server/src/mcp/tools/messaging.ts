@@ -9,11 +9,12 @@ import * as Schema from "effect/Schema";
 import { CurrentPrincipal } from "../../auth/principal.ts";
 import { ServerConfig } from "../../config/ServerConfig.ts";
 import { MemberDirectory } from "../../mentions/MemberDirectory.ts";
+import { ClientPreferences } from "../ClientPreferences.ts";
 import { Blocks, compose } from "./common.ts";
 import { invalid, ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
-const dependencies = [CurrentPrincipal];
+const dependencies = [CurrentPrincipal, ClientPreferences];
 const MessageRef = Schema.Struct({ channel: Schema.String, ts: Schema.String });
 const content = {
   text: Schema.optionalKey(
@@ -130,7 +131,10 @@ export const MessagingToolsLive = MessagingTools.toLayer(
           ),
         ),
       );
-      const composed = yield* compose(config, principal, directory, { text: message.text, blocks: message.blocks });
+      const composed = yield* compose(config, principal, directory, yield* ClientPreferences, {
+        text: message.text,
+        blocks: message.blocks,
+      });
       return { principal, composed };
     });
 
