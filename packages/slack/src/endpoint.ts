@@ -69,6 +69,22 @@ const retryAfterMillis = (response: HttpClientResponse.HttpClientResponse) => {
   return Number.isFinite(seconds) ? seconds * 1000 : undefined;
 };
 
+/**
+ * Slack sends `null` for optional fields it has nothing for (`"enterprise": null`), where the SDK's
+ * types, and so these schemas, expect the key to be absent. No schema here accepts `null`, so object
+ * keys holding it are dropped before decoding.
+ */
+export const withoutNulls = (value: Schema.Json): Schema.Json =>
+  Array.isArray(value)
+    ? value.map(withoutNulls)
+    : value !== null && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter((entry) => entry[1] !== null)
+            .map(([key, inner]) => [key, withoutNulls(inner)]),
+        )
+      : value;
+
 /** Runs `endpoint` with `payload`: Slack's `ok: false` answers fail with their tagged error. */
 export const execute = Effect.fnUntraced(
   function* <P, S>(endpoint: Endpoint<P, S>, payload: P) {
@@ -115,7 +131,7 @@ export const execute = Effect.fnUntraced(
         retryAfterMillis: retryAfterMillis(response),
       });
     }
-    return yield* endpoint.decodeSuccess(body);
+    return yield* endpoint.decodeSuccess(withoutNulls(body));
   },
   (effect, endpoint) => observe(effect, endpoint.method),
 );

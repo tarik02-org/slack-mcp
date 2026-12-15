@@ -13,6 +13,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { SecretBox } from "../crypto/SecretBox.ts";
+import { issueOutline } from "../schemaIssues.ts";
 import type { Installation } from "../storage/InstallationStore.ts";
 import { InstallationStore } from "../storage/InstallationStore.ts";
 import type { Principal } from "./principal.ts";
@@ -91,7 +92,11 @@ export const makeUserTokens = Effect.fn("makeUserTokens")(function* () {
         }),
       ),
       Effect.provideService(HttpClient.HttpClient, http),
-      Effect.mapError(unusable),
+      // The answer carries tokens and a schema issue quotes it: keep where it failed, not the error.
+      Effect.catchTag("SchemaError", (error) =>
+        Effect.fail(unusable(`Slack's refresh answer did not decode: ${issueOutline(error).join("; ")}`)),
+      ),
+      Effect.mapError((error) => (error instanceof UserTokenUnavailable ? error : unusable(error))),
     );
     // A user token's refresh answers at the top level; older answers nest it under `authed_user`.
     const accessToken = answer.access_token ?? answer.authed_user?.access_token;

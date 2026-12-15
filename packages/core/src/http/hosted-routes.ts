@@ -26,6 +26,7 @@ import { escape } from "html-escaper";
 
 import { admitted } from "../auth/access.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
+import { issueOutline } from "../schemaIssues.ts";
 import { accountEmail, signInScopes } from "../auth/hosted-identity.ts";
 import { installationTokenContext } from "../auth/UserTokensLive.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
@@ -242,9 +243,10 @@ const callback = Effect.gen(function* () {
     SlackRefused: (error) => failed(`Slack refused the sign-in (${error.code}).`)(error),
     SlackUnexpectedStatus: failed("Slack is unavailable; try again.", 503),
     HttpClientError: failed("Slack is unreachable; try again.", 503),
-    // The token exchange's answer carries tokens and a schema issue quotes it, so this log has no cause.
-    SchemaError: () =>
+    // The token exchange's answer carries tokens and a schema issue quotes it: log where it failed, not the error.
+    SchemaError: (error) =>
       Effect.logError("sign-in failed: Slack answered unexpectedly").pipe(
+        Effect.annotateLogs({ issues: issueOutline(error).join("; ") }),
         Effect.andThen(failure("Slack answered unexpectedly.", 502)),
       ),
     StorageError: failed("Try again later.", 503),
