@@ -51,6 +51,7 @@ export const HostedAuthLive = Layer.effect(
         authorizationServerMetadata: () => Effect.fail(disabled),
         verify: () => Effect.fail(disabled),
         signIn: () => Effect.fail(disabled),
+        consentDetails: () => Effect.fail(disabled),
         consent: () => Effect.fail(disabled),
       });
     }
@@ -103,6 +104,21 @@ export const HostedAuthLive = Layer.effect(
       return absolute(redirect.value.url);
     });
 
+    const consentDetails = Effect.fn("HostedAuth.consentDetails")(function* (headers: Headers, clientId: string) {
+      const session = yield* call("session", () => auth.instance.api.getSession({ headers }));
+      // An unknown or disabled client is no detail: the authorization itself refuses it.
+      const client = yield* call("client", () =>
+        auth.instance.api.getOAuthClientPublic({ query: { client_id: clientId }, headers }),
+      ).pipe(Effect.option);
+      return {
+        client:
+          client._tag === "None"
+            ? null
+            : { name: client.value.client_name, uri: client.value.client_uri, icon: client.value.logo_uri },
+        user: session === null ? null : { name: session.user.name, image: session.user.image ?? undefined },
+      };
+    });
+
     const verify = Effect.fn("HostedAuth.verify")(function* (request: Request) {
       const outcome = yield* call("verify", () => auth.verify(request));
       return "userId" in outcome
@@ -125,6 +141,7 @@ export const HostedAuthLive = Layer.effect(
       authorizationServerMetadata,
       verify,
       signIn,
+      consentDetails,
       consent,
     });
   }),

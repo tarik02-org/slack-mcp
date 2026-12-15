@@ -31,6 +31,16 @@ export interface SignedIn {
   readonly redirectTo: string | null;
 }
 
+/** What the consent page shows: the client asking (as it registered itself) and the signed-in user. */
+export interface ConsentDetails {
+  readonly client: {
+    readonly name: string | undefined;
+    readonly uri: string | undefined;
+    readonly icon: string | undefined;
+  } | null;
+  readonly user: { readonly name: string; readonly image: string | undefined } | null;
+}
+
 /**
  * Hosted sign-in and MCP authorization (Better Auth with the OAuth provider, MCP and CIMD
  * plugins). `enabled` is false without configured apps, `server.authSecret` and
@@ -45,6 +55,7 @@ export class HostedAuth extends Context.Service<
     readonly authorizationServerMetadata: (request: Request) => Effect.Effect<Response, HostedAuthFailed>;
     readonly verify: (request: Request) => Effect.Effect<Verification, HostedAuthFailed>;
     readonly signIn: (account: SlackAccount, oauthQuery: string | null) => Effect.Effect<SignedIn, HostedAuthFailed>;
+    readonly consentDetails: (headers: Headers, clientId: string) => Effect.Effect<ConsentDetails, HostedAuthFailed>;
     /** Records the signed-in user's answer on the consent page; answers where to redirect. */
     readonly consent: (
       headers: Headers,

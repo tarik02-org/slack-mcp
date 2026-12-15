@@ -22,7 +22,6 @@ import * as UrlParams from "effect/http/UrlParams";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import { escape } from "html-escaper";
 
 import { admitted } from "../auth/access.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
@@ -32,19 +31,12 @@ import { installationTokenContext } from "../auth/UserTokensLive.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { SecretBox } from "../crypto/SecretBox.ts";
 import { InstallationStore } from "../storage/InstallationStore.ts";
+import { consentPage as renderConsent, failurePage, signedInPage } from "./pages.ts";
 
 const stateLifetime = Duration.minutes(10);
 const utf8 = new TextEncoder();
 
-const page = (title: string, body: string, status = 200) =>
-  HttpServerResponse.text(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>` +
-      `<body style="font-family:system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem">${body}</body>`,
-    { status, contentType: "text/html; charset=utf-8", headers: { "cache-control": "no-store" } },
-  );
-
-const failure = (message: string, status = 400) =>
-  Effect.succeed(page("Sign-in failed", `<p>${escape(message)}</p>`, status));
+const failure = (message: string, status = 400) => Effect.succeed(failurePage(message, status));
 
 /** The failure page, after logging the error behind it: an error when the server is at fault (5xx), else a warning. */
 const failed =
@@ -224,9 +216,7 @@ const callback = Effect.gen(function* () {
   );
 
   const response =
-    signedIn.redirectTo === null
-      ? page("Signed in", "<p>Signed in with Slack. You can close this tab.</p>")
-      : HttpServerResponse.redirect(signedIn.redirectTo, { status: 302 });
+    signedIn.redirectTo === null ? signedInPage() : HttpServerResponse.redirect(signedIn.redirectTo, { status: 302 });
   // The session cookies Better Auth set, so the browser is signed in for the consent step.
   return HttpServerResponse.mergeCookies(
     HttpServerResponse.setHeader(response, "cache-control", "no-store"),
@@ -258,20 +248,37 @@ const callback = Effect.gen(function* () {
 /** The consent page Better Auth sends signed authorizations to. */
 const consentPage = Effect.gen(function* () {
   const config = yield* ServerConfig;
+  const hosted = yield* HostedAuth;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const query = new URL(request.url, config.server.publicUrl).searchParams;
-  const client = query.get("client_id") ?? "an application";
-  const scopes = (query.get("scope") ?? "").split(" ").filter((scope) => scope !== "");
-  const oauthQuery = escape(query.toString());
-  const form = (accept: boolean, label: string) =>
-    `<form method="post" style="display:inline"><input type="hidden" name="oauth_query" value="${oauthQuery}">` +
-    `<input type="hidden" name="accept" value="${accept}"><button>${label}</button></form> `;
-  return page(
-    "Allow access",
-    `<h1>Allow access to Slack?</h1><p><b>${escape(client)}</b> asks to act on Slack as you` +
-      (scopes.length === 0 ? "." : ` (${scopes.map((scope) => escape(scope)).join(", ")}).`) +
-      `</p>${form(true, "Allow")}${form(false, "Deny")}`,
-  );
+  const clientId = query.get("client_id");
+  if (clientId === null) {
+    return yield* failure("This authorization request names no client.");
+  }
+  const headers = new Headers();
+  const cookie = request.headers["cookie"];
+  if (cookie !== undefined) {
+    headers.set("cookie", cookie);
+  }
+  const details = yield* hosted
+    .consentDetails(headers, clientId)
+    .pipe(
+      Effect.catchTag("HostedAuthFailed", (error) =>
+        Effect.logWarning("consent details unavailable", Cause.fail(error)).pipe(
+          Effect.as({ client: null, user: null }),
+        ),
+      ),
+    );
+  const redirect = query.get("redirect_uri");
+  return renderConsent({
+    client: details.client?.name ?? clientId,
+    clientUri: details.client?.uri,
+    clientIcon: details.client?.icon,
+    scopes: (query.get("scope") ?? "").split(" ").filter((scope) => scope !== ""),
+    user: details.user,
+    returnsTo: redirect === null ? undefined : URL.parse(redirect)?.host,
+    oauthQuery: query.toString(),
+  });
 });
 
 const consentAnswer = Effect.gen(function* () {
