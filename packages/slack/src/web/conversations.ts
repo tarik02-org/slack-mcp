@@ -4,6 +4,17 @@ import * as Effect from "effect/Effect";
 import * as Endpoint from "../endpoint.ts";
 import * as Schemas from "./schemas.ts";
 
+export const infoEndpoint = Endpoint.make({
+  method: "conversations.info",
+  payload: Schemas.ConversationsInfoArguments,
+  success: Schemas.ConversationsInfoResponse,
+});
+
+/** `conversations.info`: Retrieve information about a conversation. */
+export const info = Effect.fn("Slack.Conversations.info")(function* (payload: Schemas.ConversationsInfoArguments) {
+  return yield* Endpoint.execute(infoEndpoint, payload);
+});
+
 export const repliesEndpoint = Endpoint.make({
   method: "conversations.replies",
   payload: Schemas.ConversationsRepliesArguments,

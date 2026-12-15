@@ -6,16 +6,25 @@
  */
 export const methods: ReadonlyArray<string> | "all" = [
   "apps.connections.open",
+  "apps.event.authorizations.list",
   "auth.test",
   "chat.postMessage",
+  "conversations.info",
   "conversations.replies",
+  "oauth.v2.access",
+  "users.info",
+  "users.list",
 ];
 
 /** Fields Slack always sends on success, although the SDK marks every response field optional. */
 export const required: Readonly<Record<string, ReadonlyArray<string>>> = {
   "apps.connections.open": ["url"],
   "auth.test": ["url", "team", "user", "team_id", "user_id"],
+  "apps.event.authorizations.list": ["authorizations"],
   "chat.postMessage": ["channel", "ts"],
+  "conversations.info": ["channel"],
+  "users.info": ["user"],
+  "users.list": ["members"],
   "conversations.replies": ["messages"],
 };
 

@@ -17,5 +17,5 @@ catalog:
   yaml: ^2.9.1
 
 patchedDependencies:
-  '@effect/sql-sqlite-node@4.2.1': patches/@effect__sql-sqlite-node@4.2.1.patch
+  "@effect/sql-sqlite-node@4.2.1": patches/@effect__sql-sqlite-node@4.2.1.patch
   effect@4.2.1: patches/effect@4.2.1.patch
