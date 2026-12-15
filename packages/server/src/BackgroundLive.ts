@@ -9,9 +9,9 @@ import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 
-import { Background } from "./Background.ts";
-import { Subscriptions } from "./subscriptions/Subscriptions.ts";
-import { DeliveryWorker } from "./webhook/DeliveryWorker.ts";
+import { Background } from "@slack-mcp/core/Background";
+import { Subscriptions } from "@slack-mcp/core/subscriptions/Subscriptions";
+import { DeliveryWorker } from "@slack-mcp/core/webhook/DeliveryWorker";
 
 export const BackgroundForked = Layer.effect(
   Background,

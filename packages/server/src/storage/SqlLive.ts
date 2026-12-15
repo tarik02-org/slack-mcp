@@ -7,10 +7,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ServerConfig } from "../config/ServerConfig.ts";
-import webhooks from "./migrations/0001_webhooks.ts";
-import subscriptions from "./migrations/0002_subscriptions.ts";
-import hosted from "./migrations/0003_hosted.ts";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
+import { migrations } from "@slack-mcp/core/storage/migrations";
 
 const SqliteLive = Layer.unwrap(
   Effect.gen(function* () {
@@ -30,11 +28,7 @@ const MigrationsLive = Layer.effectDiscard(
     // One connection: the pragma holds for every later query. It must precede the migrator's transaction.
     yield* sql`PRAGMA foreign_keys = ON`;
     yield* SqliteMigrator.run({
-      loader: SqliteMigrator.fromRecord({
-        "0001_webhooks": webhooks,
-        "0002_subscriptions": subscriptions,
-        "0003_hosted": hosted,
-      }),
+      loader: SqliteMigrator.fromRecord(migrations),
     });
   }),
 );

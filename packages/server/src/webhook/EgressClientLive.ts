@@ -15,9 +15,9 @@ import * as Dns from "effect/net/Dns";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Stream from "effect/Stream";
 
-import { ServerConfig } from "../config/ServerConfig.ts";
-import { admits, decide, parseAddress } from "./egress.ts";
-import { EgressBlocked, EgressClient, EgressUnreachable } from "./EgressClient.ts";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
+import { admits, decide, parseAddress } from "@slack-mcp/core/webhook/egress";
+import { EgressBlocked, EgressClient, EgressUnreachable } from "@slack-mcp/core/webhook/EgressClient";
 
 const timeout = Duration.seconds(10);
 

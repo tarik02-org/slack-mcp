@@ -9,8 +9,8 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { ServerConfig } from "../config/ServerConfig.ts";
-import { AuthDatabase } from "./AuthDatabase.ts";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
+import { AuthDatabase } from "@slack-mcp/core/auth/AuthDatabase";
 
 export const AuthDatabaseNode = Layer.effect(
   AuthDatabase,

@@ -16,13 +16,17 @@ import * as Socket from "effect/socket/Socket";
 import { createServer } from "node:http";
 
 import { BackgroundForked, BackgroundLoops } from "./BackgroundLive.ts";
-import { ServerConfig } from "./config/ServerConfig.ts";
-import { ServerConfigLive, StdioServerConfigLive } from "./config/ServerConfigLive.ts";
-import { HostedRoutesLive } from "./http/hosted-routes.ts";
-import { RoutesLive } from "./http/routes.ts";
-import { McpLive } from "./mcp/McpLive.ts";
-import { ObservabilityLive, ObservabilityStdio, PrometheusRoutesLive } from "./observability/ObservabilityLive.ts";
-import { ServicesLive } from "./runtime.ts";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
+import { ServerConfigLive, StdioServerConfigLive } from "@slack-mcp/core/config/ServerConfigLive";
+import { HostedRoutesLive } from "@slack-mcp/core/http/hosted-routes";
+import { RoutesLive } from "@slack-mcp/core/http/routes";
+import { McpLive } from "@slack-mcp/core/mcp/McpLive";
+import {
+  ObservabilityLive,
+  ObservabilityStdio,
+  PrometheusRoutesLive,
+} from "@slack-mcp/core/observability/ObservabilityLive";
+import { NodeServicesLive } from "./runtime.ts";
 import { StdioLive } from "./stdio.ts";
 const PlatformLive = Layer.mergeAll(
   NodeServices.layer,
@@ -58,14 +62,14 @@ const ServerLive = HttpRouter.serve(
 ).pipe(
   Layer.provide(HttpServerLive),
   Layer.provide(BackgroundForked),
-  Layer.provide(ServicesLive),
+  Layer.provide(NodeServicesLive),
   Layer.provide(ObservabilityLive),
   Layer.provideMerge(ServerConfigLive),
   Layer.provide(PlatformLive),
 );
 
 const StdioServerLive = Layer.mergeAll(StdioLive, StartupLog, BackgroundLoops).pipe(
-  Layer.provide(ServicesLive),
+  Layer.provide(NodeServicesLive),
   Layer.provide(ObservabilityStdio),
   Layer.provideMerge(StdioServerConfigLive),
   Layer.provide(PlatformLive),

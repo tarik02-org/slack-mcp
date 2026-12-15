@@ -11,11 +11,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { PassthroughAuth } from "./auth/PassthroughAuth.ts";
-import { CurrentPrincipal } from "./auth/principal.ts";
-import { ClientPreferences } from "./mcp/ClientPreferences.ts";
-import { registrations, serverInfo } from "./mcp/McpLive.ts";
-import { parsePreferences } from "./mcp/preferences.ts";
+import { PassthroughAuth } from "@slack-mcp/core/auth/PassthroughAuth";
+import { CurrentPrincipal } from "@slack-mcp/core/auth/principal";
+import { ClientPreferences } from "@slack-mcp/core/mcp/ClientPreferences";
+import { registrations, serverInfo } from "@slack-mcp/core/mcp/McpLive";
+import { parsePreferences } from "@slack-mcp/core/mcp/preferences";
 
 const preferenceNames = ["tools", "toolsets", "read_only", "attribution"];
 

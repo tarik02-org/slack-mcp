@@ -22,7 +22,7 @@ const platformSeams: ReadonlyArray<string> = [
   "packages/server/src/auth/AuthDatabaseNode.ts",
 ];
 
-const packages = ["slack", "server"];
+const packages = ["slack", "core", "server", "worker"];
 
 const noNodeImports = {
   group: ["node:*"],
@@ -33,7 +33,7 @@ const noNodeImports = {
 /** Only the storage module talks to the database. */
 const noSql = {
   regex: "^(effect/sql(/|$)|@effect/sql-)",
-  message: "only packages/server/src/storage touches the database; use its repositories",
+  message: "only a package's src/storage touches the database; use its repositories",
 };
 
 const noRelativeIntoPackages = {
@@ -43,8 +43,14 @@ const noRelativeIntoPackages = {
 
 /** The Slack client knows nothing of the server. */
 const slackBoundary = {
-  regex: "^@slack-mcp/server(/|$)",
+  regex: "^@slack-mcp/(core|server|worker)(/|$)",
   message: "@slack-mcp/slack imports no other workspace package",
+};
+
+/** The domain knows no runtime: runtimes import it, never the other way. */
+const coreBoundary = {
+  regex: "^@slack-mcp/(server|worker)(/|$)",
+  message: "@slack-mcp/core is runtime-agnostic; it imports no runtime package",
 };
 
 /** The codegen reads the SDK's declarations; nothing at runtime may depend on the SDK. */
@@ -118,7 +124,19 @@ export default defineConfig({
         },
       },
       {
-        files: ["packages/server/src/storage/**"],
+        files: ["packages/core/src/**"],
+        rules: {
+          "no-restricted-imports": restrictImports([
+            noNodeImports,
+            noSql,
+            noRelativeIntoPackages,
+            noSlackSdk,
+            coreBoundary,
+          ]),
+        },
+      },
+      {
+        files: ["packages/*/src/storage/**"],
         rules: { "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages, noSlackSdk]) },
       },
       {

@@ -15,20 +15,12 @@
   },
   "dependencies": {
     "@better-auth/cimd": "catalog:",
-    "@better-auth/mcp": "catalog:",
-    "@better-auth/oauth-provider": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
-    "@slack-mcp/slack": "workspace:*",
-    "better-auth": "catalog:",
-    "effect": "catalog:",
-    "html-escaper": "catalog:",
-    "ipaddr.js": "catalog:",
-    "yaml": "catalog:"
+    "@slack-mcp/core": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
-    "@types/html-escaper": "catalog:",
     "vite-plus": "catalog:"
   }
 }
