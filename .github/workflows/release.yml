@@ -1,0 +1,159 @@
+name: Release
+
+# Changesets on master: while changesets are pending, keep a "version packages" PR open (version
+# bump + CHANGELOG). Once it merges, tag vX.Y.Z and publish the image and the GitHub Release.
+on:
+  push:
+    branches: [master]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version or tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      released: ${{ steps.tag.outputs.released }}
+      version: ${{ steps.tag.outputs.version }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Open or update the version PR
+        id: changesets
+        uses: changesets/action@v2
+        with:
+          version: pnpm version-packages
+          title: "release: version packages"
+          commit: "release: version packages"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Tag the release
+        id: tag
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        run: scripts/ci/tag-release.sh
+
+  binaries:
+    name: Binaries (${{ matrix.name }})
+    needs: version
+    if: needs.version.outputs.released == 'true'
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - name: Linux, bundle
+            runner: ubuntu-latest
+            pack: pack:exe:linux
+          # macOS binaries need a code signature, which only a macOS host can add.
+          - name: macOS
+            runner: macos-latest
+            pack: pack:exe
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.version.outputs.version }}
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Bundle the server
+        run: pnpm --filter @slack-mcp/server run pack
+
+      - name: Build the binaries
+        run: pnpm --filter @slack-mcp/server run ${{ matrix.pack }}
+
+      - name: Collect the assets
+        run: scripts/ci/collect-binaries.sh "${{ needs.version.outputs.version }}"
+
+      - name: Keep only the binaries on macOS
+        if: runner.os == 'macOS'
+        run: rm out/*.mjs
+
+      - name: Upload the assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ runner.os }}
+          path: out/
+
+  image:
+    name: Image
+    needs: version
+    if: needs.version.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.version.outputs.version }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Sign in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ needs.version.outputs.version }}
+            ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  github-release:
+    name: GitHub Release
+    needs: [version, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.version.outputs.version }}
+
+      - name: Download the assets
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: out/
+
+      - name: Publish the release
+        run: scripts/ci/publish-release.sh "${{ needs.version.outputs.version }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

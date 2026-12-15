@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slack-mcp
+  labels: { app.kubernetes.io/name: slack-mcp }
+spec:
+  # SQLite on a volume: one writer, and the old pod stops before the new one starts.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: slack-mcp }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: slack-mcp }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000 }
+      containers:
+        - name: slack-mcp
+          image: slack-mcp
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom:
+            # SLACK_MCP_ENCRYPTION_KEY, SLACK_MCP_AUTH_SECRET, app secrets; created outside these manifests.
+            - secretRef: { name: slack-mcp, optional: true }
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: data, mountPath: /data }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+      volumes:
+        - name: config
+          configMap: { name: slack-mcp-config }
+        - name: data
+          persistentVolumeClaim: { claimName: slack-mcp-data }

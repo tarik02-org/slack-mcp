@@ -1,9 +1,11 @@
-name: ci
+name: CI
 
 on:
   pull_request:
   push:
     branches: [master]
+
+permissions: {}
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,63 +13,23 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: jdx/mise-action@v3
-      - run: pnpm install --frozen-lockfile
-      # Lint, format, type-check (effect-tsgo), generated-client drift, unit tests.
-      - run: pnpm check
-
-  # Every master push also publishes the packed server (one .mjs for `node`) and a Linux x64 single binary.
-  nightly-artifacts:
-    needs: check
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: jdx/mise-action@v3
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @slack-mcp/server run pack
-      - run: pnpm --filter @slack-mcp/server run pack:exe
-      - id: version
-        run: echo "tag=$(jq -r .version packages/server/package.json)-nightly.$(date -u +%Y%m%d).${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - run: |
-          mkdir -p out
-          cp packages/server/dist/server.mjs "out/slack-mcp-${{ steps.version.outputs.tag }}.mjs"
-          cp packages/server/build/server "out/slack-mcp-${{ steps.version.outputs.tag }}-linux-x64"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: slack-mcp-${{ steps.version.outputs.tag }}
-          path: out/
-
-  # Every master push publishes a prerelease image: `:nightly` and `:x.y.z-nightly.<date>.<sha>`.
-  nightly:
-    needs: check
-    if: github.event_name == 'push'
+    name: Check
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+
     steps:
-      - uses: actions/checkout@v5
-      - id: version
-        run: |
-          base=$(jq -r .version packages/server/package.json)
-          echo "tag=${base}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ steps.version.outputs.image }}:nightly
-            ${{ steps.version.outputs.image }}:${{ steps.version.outputs.tag }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Lint, type-check, test, and check the generated client
+        run: pnpm check
+
+      - name: Lint the workflows
+        run: actionlint
+
+      - name: Lint the CI scripts
+        run: shellcheck scripts/ci/*.sh

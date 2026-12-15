@@ -1,0 +1,142 @@
+name: Preview
+
+# PRs labeled `preview`: image `:pr-<n>`, the bundle and a Linux binary as artifacts, rendered
+# preview manifests, and a sticky comment kept by Alchemy (stage `pr-<n>`). Closing the PR or
+# removing the label tears it down. Fork PRs get no write token, so previews are for branches here.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+
+permissions: {}
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  PREVIEW_IMAGE: ghcr.io/${{ github.repository }}:pr-${{ github.event.pull_request.number }}
+
+jobs:
+  deploy:
+    name: Deploy the preview
+    if: >-
+      github.event.action != 'closed'
+      && !(github.event.action == 'unlabeled' && github.event.label.name == 'preview')
+      && contains(github.event.pull_request.labels.*.name, 'preview')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Bundle the server
+        run: pnpm --filter @slack-mcp/server run pack
+
+      - name: Build the Linux x64 binary
+        run: pnpm --filter @slack-mcp/server run pack:exe
+
+      - name: Collect the assets
+        run: scripts/ci/collect-binaries.sh "pr-${PR_NUMBER}"
+
+      - name: Render the preview manifests
+        run: scripts/ci/render-preview.sh "$PR_NUMBER" "$PREVIEW_IMAGE" out/preview-manifests.yaml
+
+      - name: Upload the assets
+        id: artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: slack-mcp-pr-${{ env.PR_NUMBER }}
+          path: out/
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Sign in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ env.PREVIEW_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # TODO(hosting): commit out/preview-manifests.yaml to the cluster repo for Flux.
+
+      - name: Restore the Alchemy state
+        uses: actions/cache/restore@v6
+        with:
+          path: packages/infra/.alchemy
+          key: alchemy-preview-pr-${{ env.PR_NUMBER }}-${{ github.run_id }}
+          restore-keys: alchemy-preview-pr-${{ env.PR_NUMBER }}-
+
+      - name: Update the sticky comment
+        run: pnpm --filter @slack-mcp/infra run preview:deploy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACTS_URL: ${{ steps.artifacts.outputs.artifact-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      - name: Save the Alchemy state
+        uses: actions/cache/save@v6
+        with:
+          path: packages/infra/.alchemy
+          key: alchemy-preview-pr-${{ env.PR_NUMBER }}-${{ github.run_id }}
+
+  cleanup:
+    name: Tear down the preview
+    if: >-
+      (github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'preview'))
+      || (github.event.action == 'unlabeled' && github.event.label.name == 'preview')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+      pull-requests: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: Restore the Alchemy state
+        uses: actions/cache/restore@v6
+        with:
+          path: packages/infra/.alchemy
+          key: alchemy-preview-pr-${{ env.PR_NUMBER }}-${{ github.run_id }}
+          restore-keys: alchemy-preview-pr-${{ env.PR_NUMBER }}-
+
+      - name: Delete the sticky comment
+        run: pnpm --filter @slack-mcp/infra run preview:destroy
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Delete the preview image
+        run: scripts/ci/delete-preview-image.sh "$PR_NUMBER"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # TODO(hosting): remove the PR's overlay from the cluster repo so Flux deletes namespace slack-mcp-pr-<n>.
+
+      - name: Forget the Alchemy state
+        run: gh cache delete --all --succeed-on-no-caches --ref "refs/pull/${PR_NUMBER}/merge"
+        env:
+          GH_TOKEN: ${{ github.token }}

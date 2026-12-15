@@ -5,9 +5,12 @@
   "scripts": {
     "check": "vp run lint && vp run test",
     "generate": "pnpm --filter @slack-mcp/slack generate",
-    "start": "pnpm --filter @slack-mcp/server start"
+    "start": "pnpm --filter @slack-mcp/server start",
+    "changeset": "changeset",
+    "version-packages": "changeset version && pnpm install --lockfile-only"
   },
   "devDependencies": {
+    "@changesets/cli": "catalog:",
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
