@@ -170,23 +170,22 @@ export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
       )
       .pipe(failing("delivery.record"));
 
-  const deliveries = (webhookId: string, limit: number) =>
-    Effect.gen(function* () {
-      const rows = yield* deliveryRows({ webhookId, limit });
-      const attempts = rows.length === 0 ? [] : yield* attemptRows(rows.map((row) => row.id));
-      return rows.map((delivery) => ({
-        delivery,
-        log: attempts
-          .filter((attempt) => attempt.deliveryId === delivery.id)
-          .map((attempt) => ({
-            attempt: attempt.attempt,
-            at: attempt.at,
-            outcome: attempt.outcome,
-            status: attempt.status,
-            durationMillis: attempt.durationMillis,
-          })),
-      }));
-    }).pipe(failing("delivery.list"));
+  const deliveries = Effect.fn("WebhookStore.deliveries")(function* (webhookId: string, limit: number) {
+    const rows = yield* deliveryRows({ webhookId, limit });
+    const attempts = rows.length === 0 ? [] : yield* attemptRows(rows.map((row) => row.id));
+    return rows.map((delivery) => ({
+      delivery,
+      log: attempts
+        .filter((attempt) => attempt.deliveryId === delivery.id)
+        .map((attempt) => ({
+          attempt: attempt.attempt,
+          at: attempt.at,
+          outcome: attempt.outcome,
+          status: attempt.status,
+          durationMillis: attempt.durationMillis,
+        })),
+    }));
+  }, failing("delivery.list"));
 
   return WebhookStore.of({
     insert,

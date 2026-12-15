@@ -116,15 +116,14 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
           FROM subscription WHERE id = ${id}`,
   });
 
-  const insert = (record: SubscriptionRecord, createdAt: number) =>
-    Effect.gen(function* () {
-      yield* sql`INSERT INTO subscription (id, owner, mode, app_id, team_id, user_id, target, filters, sinks, status,
+  const insert = Effect.fn("SubscriptionStore.insert")(function* (record: SubscriptionRecord, createdAt: number) {
+    yield* sql`INSERT INTO subscription (id, owner, mode, app_id, team_id, user_id, target, filters, sinks, status,
                    ended_reason, lifetime_ms, expires_at, memory, read_cursor, next_seq, created_at)
                  VALUES (${record.info.id}, ${record.owner}, ${record.info.mode}, ${record.appId}, ${record.teamId},
                    ${record.userId}, ${yield* encodeTarget(record.info.target)}, ${yield* encodeFilters(record.filters)},
                    ${yield* encodeSinks(record.info.sinks)}, ${record.info.status}, ${record.info.endedReason},
                    ${record.lifetimeMillis}, ${record.expiresAt}, ${yield* encodeJson(record.memory)}, 0, 1, ${createdAt})`;
-    }).pipe(failing("subscription.insert"));
+  }, failing("subscription.insert"));
 
   const get = (id: string) => one(id).pipe(Effect.map(Option.map(toRecord)), failing("subscription.get"));
   const listByOwner = (owner: string) =>
@@ -138,10 +137,9 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
       failing("subscription.active"),
     );
 
-  const setMemory = (id: string, memory: ReadonlyArray<string>) =>
-    Effect.gen(function* () {
-      yield* sql`UPDATE subscription SET memory = ${yield* encodeJson(memory)} WHERE id = ${id}`;
-    }).pipe(failing("subscription.memory"));
+  const setMemory = Effect.fn("SubscriptionStore.setMemory")(function* (id: string, memory: ReadonlyArray<string>) {
+    yield* sql`UPDATE subscription SET memory = ${yield* encodeJson(memory)} WHERE id = ${id}`;
+  }, failing("subscription.memory"));
 
   const append = (id: string, delivered: DeliveredEvent, receivedAt: number, capacity: number) =>
     sql
@@ -159,16 +157,15 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
       )
       .pipe(failing("inbox.append"));
 
-  const readSince = (id: string, afterSeq: number, limit: number) =>
-    Effect.gen(function* () {
-      const rows = yield* inboxRows({ id, after: afterSeq, limit });
-      const range = Option.getOrElse(yield* bounds(id), () => ({ oldest: null, latest: 0 }));
-      return {
-        events: rows.map((row) => ({ seq: row.seq, delivered: row.event })),
-        oldestSeq: range.oldest ?? range.latest + 1,
-        latestSeq: range.latest,
-      };
-    }).pipe(failing("inbox.read"));
+  const readSince = Effect.fn("SubscriptionStore.readSince")(function* (id: string, afterSeq: number, limit: number) {
+    const rows = yield* inboxRows({ id, after: afterSeq, limit });
+    const range = Option.getOrElse(yield* bounds(id), () => ({ oldest: null, latest: 0 }));
+    return {
+      events: rows.map((row) => ({ seq: row.seq, delivered: row.event })),
+      oldestSeq: range.oldest ?? range.latest + 1,
+      latestSeq: range.latest,
+    };
+  }, failing("inbox.read"));
 
   const markRead = (id: string, seq: number, expiresAt: number | null) =>
     (expiresAt === null
@@ -201,13 +198,12 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
       sql`DELETE FROM processed_event WHERE received_at < ${before}`,
     ).pipe(Effect.asVoid, failing("prune"));
 
-  const endPassthrough = (reason: string, forgetAt: number) =>
-    Effect.gen(function* () {
-      const rows = yield* passthroughRows(undefined);
-      yield* sql`UPDATE subscription SET status = 'Ended', ended_reason = ${reason}, expires_at = ${forgetAt}
+  const endPassthrough = Effect.fn("SubscriptionStore.endPassthrough")(function* (reason: string, forgetAt: number) {
+    const rows = yield* passthroughRows(undefined);
+    yield* sql`UPDATE subscription SET status = 'Ended', ended_reason = ${reason}, expires_at = ${forgetAt}
                  WHERE mode = 'Passthrough' AND status = 'Active'`;
-      return rows.map(toRecord);
-    }).pipe(failing("subscription.endPassthrough"));
+    return rows.map(toRecord);
+  }, failing("subscription.endPassthrough"));
 
   return SubscriptionStore.of({
     insert,

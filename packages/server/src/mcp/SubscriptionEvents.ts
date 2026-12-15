@@ -42,11 +42,10 @@ export const SubscriptionResource = Layer.unwrap(
       description:
         "A subscription and its events since the previous read, as JSON. Reading extends an idle subscription.",
       mimeType: "application/json",
-      content: (_uri, id) =>
-        Effect.gen(function* () {
-          const principal = yield* CurrentPrincipal;
-          return yield* encodeSubscriptionEventsJson(yield* subscriptions.read(principal, id));
-        }),
+      content: Effect.fn("SubscriptionResource.content")(function* (_uri, id) {
+        const principal = yield* CurrentPrincipal;
+        return yield* encodeSubscriptionEventsJson(yield* subscriptions.read(principal, id));
+      }),
     });
   }),
 );
@@ -60,43 +59,41 @@ export const SubscriptionEvent = Layer.unwrap(
         "Events of one of your subscriptions (create it with the `subscribe` tool). Cursors are inbox positions; events older than 24 hours, or beyond the last 1000, are gone.",
       parameters: Schema.Struct({ subscription_id: Schema.String }),
       payload: DeliveredEvent,
-      poll: (args, request) =>
-        Effect.gen(function* () {
-          const page = yield* subscriptions.poll(
-            yield* CurrentPrincipal,
-            args.subscription_id,
-            parseCursor(request.cursor),
-            Math.min(request.maxEvents ?? 100, 500),
-          );
-          return {
-            events: page.events.map(occurrence),
-            cursor: String(page.cursor),
-            truncated: page.truncated,
-            hasMore: page.hasMore,
-            nextPollMs: page.hasMore ? 0 : 10_000,
-          };
-        }).pipe(eventErrors),
-      stream: (args, request) =>
-        Effect.gen(function* () {
-          const view = yield* subscriptions.stream(
-            yield* CurrentPrincipal,
-            args.subscription_id,
-            parseCursor(request.cursor),
-          );
-          return {
-            cursor: String(view.cursor),
-            truncated: view.truncated,
-            items: view.events.pipe(
-              Stream.map((event) => ({
-                _tag: "Event" as const,
-                cursor: String(event.seq),
-                eventId: event.delivered.eventId,
-                timestamp: isoAt(event.delivered.eventTime * 1000),
-                data: event.delivered,
-              })),
-            ),
-          };
-        }).pipe(eventErrors),
+      poll: Effect.fn("SubscriptionEvent.poll")(function* (args, request) {
+        const page = yield* subscriptions.poll(
+          yield* CurrentPrincipal,
+          args.subscription_id,
+          parseCursor(request.cursor),
+          Math.min(request.maxEvents ?? 100, 500),
+        );
+        return {
+          events: page.events.map(occurrence),
+          cursor: String(page.cursor),
+          truncated: page.truncated,
+          hasMore: page.hasMore,
+          nextPollMs: page.hasMore ? 0 : 10_000,
+        };
+      }, eventErrors),
+      stream: Effect.fn("SubscriptionEvent.stream")(function* (args, request) {
+        const view = yield* subscriptions.stream(
+          yield* CurrentPrincipal,
+          args.subscription_id,
+          parseCursor(request.cursor),
+        );
+        return {
+          cursor: String(view.cursor),
+          truncated: view.truncated,
+          items: view.events.pipe(
+            Stream.map((event) => ({
+              _tag: "Event" as const,
+              cursor: String(event.seq),
+              eventId: event.delivered.eventId,
+              timestamp: isoAt(event.delivered.eventTime * 1000),
+              data: event.delivered,
+            })),
+          ),
+        };
+      }, eventErrors),
     });
   }),
 );

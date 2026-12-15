@@ -31,8 +31,8 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
     const config = yield* ServerConfig;
     const challenge = `Bearer realm="slack-mcp", resource_metadata="${new URL("/.well-known/oauth-protected-resource", config.server.publicUrl).href}"`;
 
-    return (httpEffect) =>
-      Effect.gen(function* () {
+    return Effect.fn("PrincipalMiddleware")(
+      function* (httpEffect) {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const authorization = request.headers["authorization"];
         const passthroughToken = authorization === undefined ? undefined : userToken.exec(authorization)?.[1];
@@ -78,20 +78,20 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
           Effect.provideService(CurrentPrincipal, principal),
           Effect.provideService(McpServer.HttpSessionOwner, ownerKey(principal)),
         );
-      }).pipe(
-        Effect.catchTags({
-          PassthroughDisabled: (error) => refuse(403, "passthrough_disabled", error.message),
-          InvalidSlackToken: (error) =>
-            refuse(401, "invalid_token", error.message, { "www-authenticate": `${challenge}, error="invalid_token"` }),
-          AppNotAllowed: (error) => refuse(403, "app_not_allowed", error.message),
-          TooManyRequests: (error) =>
-            refuse(429, "too_many_requests", error.message, {
-              "retry-after": `${Math.max(1, Math.ceil(error.retryAfterMillis / 1000))}`,
-            }),
-          SlackUnavailable: (error) => refuse(502, "slack_unavailable", error.message),
-          HostedAuthFailed: () => refuse(500, "sign_in_failed", "token verification failed"),
-          StorageError: () => refuse(503, "unavailable", "try again later"),
-        }),
-      );
+      },
+      Effect.catchTags({
+        PassthroughDisabled: (error) => refuse(403, "passthrough_disabled", error.message),
+        InvalidSlackToken: (error) =>
+          refuse(401, "invalid_token", error.message, { "www-authenticate": `${challenge}, error="invalid_token"` }),
+        AppNotAllowed: (error) => refuse(403, "app_not_allowed", error.message),
+        TooManyRequests: (error) =>
+          refuse(429, "too_many_requests", error.message, {
+            "retry-after": `${Math.max(1, Math.ceil(error.retryAfterMillis / 1000))}`,
+          }),
+        SlackUnavailable: (error) => refuse(502, "slack_unavailable", error.message),
+        HostedAuthFailed: () => refuse(500, "sign_in_failed", "token verification failed"),
+        StorageError: () => refuse(503, "unavailable", "try again later"),
+      }),
+    );
   }),
 );
