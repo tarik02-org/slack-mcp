@@ -1,0 +1,72 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    // Node runs the sources as they are: imports name `.ts` files, and only erasable syntax is allowed.
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "namespaceImportPackages": ["effect", "@effect/platform-node"],
+        // Diagnostics come from the lint pass (effect-tsgo + Oxlint), not the editor plugin.
+        "diagnostics": false,
+        // Unstable modules the project has chosen to depend on; anything new still warns.
+        "allowedUnstableApis": [
+          "@effect/openapi-generator/JsonSchemaGenerator",
+          "@effect/platform-node/NodeHttpClient",
+          "@effect/platform-node/NodeHttpServer",
+          "@effect/platform-node/NodeRuntime",
+          "@effect/platform-node/NodeServices",
+          "@effect/platform-node/NodeSocket",
+          "@effect/vitest",
+          "effect/FileSystem",
+          "effect/Path",
+          "effect/PlatformError",
+          "effect/ai/McpProtocol",
+          "effect/ai/McpSchema",
+          "effect/ai/McpServer",
+          "effect/ai/Tool",
+          "effect/ai/Toolkit",
+          "effect/cli/Command",
+          "effect/cli/Flag",
+          "effect/crypto/Digest",
+          "effect/crypto/SecureRandom",
+          "effect/http/FetchHttpClient",
+          "effect/http/Headers",
+          "effect/http/HttpBody",
+          "effect/http/HttpClient",
+          "effect/http/HttpClientError",
+          "effect/http/HttpClientRequest",
+          "effect/http/HttpClientResponse",
+          "effect/http/HttpRouter",
+          "effect/http/HttpServer",
+          "effect/http/HttpServerRequest",
+          "effect/http/HttpServerResponse",
+          "effect/http/UrlParams",
+          "effect/socket/Socket"
+        ]
+      }
+    ]
+  },
+  "include": ["packages/*/src", "packages/*/codegen", "vite.config.ts"]
+}

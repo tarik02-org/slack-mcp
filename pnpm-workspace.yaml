@@ -1,0 +1,16 @@
+packages:
+  - packages/*
+
+catalog:
+  "@effect/platform-node": ^4.2.1
+  "@effect/sql-sqlite-node": ^4.2.1
+  "@effect/openapi-generator": ^4.2.1
+  "@effect/tsgo": ^0.78.0
+  "@effect/vitest": ^4.2.1
+  "@slack/web-api": ^8.8.0
+  "@slack/types": ^3.4.0
+  "@types/node": ^26.6.12
+  effect: ^4.2.1
+  typescript: ^7.0.2
+  vite-plus: ^1.10.0
+  yaml: ^2.9.1

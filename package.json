@@ -1,0 +1,24 @@
+{
+  "name": "slack-mcp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "vp run lint && vp run test",
+    "lint": "vp run lint",
+    "test": "vp run test",
+    "generate": "pnpm --filter @slack-mcp/slack generate",
+    "start": "pnpm --filter @slack-mcp/server start"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@12.16.1"
+}
