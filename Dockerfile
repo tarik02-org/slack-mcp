@@ -1,25 +1,28 @@
 # syntax=docker/dockerfile:1.7
-# Node runs the TypeScript sources directly (type stripping), so the image is the workspace's
-# production install plus `src`. Workspace packages stay outside node_modules: Node refuses to
-# strip types there.
+# The image runs the packed server: one bundled file (`vp pack`), no node_modules.
 ARG NODE_VERSION=26
 
-FROM node:${NODE_VERSION}-slim AS deps
+FROM node:${NODE_VERSION}-slim AS build
 ENV PNPM_HOME=/pnpm CI=true
 RUN corepack enable
-WORKDIR /app
+WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches patches
 COPY packages/slack/package.json packages/slack/package.json
 COPY packages/server/package.json packages/server/package.json
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --prod --frozen-lockfile --filter "@slack-mcp/server..."
+    pnpm install --frozen-lockfile --filter "@slack-mcp/server..."
+COPY tsconfig.json ./
+COPY packages/slack/tsconfig.json packages/slack/
+COPY packages/slack/src packages/slack/src
+COPY packages/server/src packages/server/src
+COPY packages/server/vite.config.ts packages/server/tsconfig.json packages/server/
+RUN pnpm --filter @slack-mcp/server run pack
 
 FROM node:${NODE_VERSION}-slim
 ENV NODE_ENV=production SLACK_MCP_CONFIG=/config/config.yaml
 WORKDIR /app
-COPY --from=deps /app ./
-COPY packages/slack/src packages/slack/src
-COPY packages/server/src packages/server/src
+COPY --from=build /src/packages/server/dist/server.mjs ./server.mjs
 USER node
 EXPOSE 8080
-CMD ["node", "packages/server/src/main.ts"]
+CMD ["node", "server.mjs"]

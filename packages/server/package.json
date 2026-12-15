@@ -8,7 +8,9 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "start": "node src/main.ts"
+    "start": "node src/main.ts",
+    "pack": "vp pack",
+    "pack:exe": "vp pack --exe -d dist/exe"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -19,6 +21,7 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:"
+    "@effect/vitest": "catalog:",
+    "vite-plus": "catalog:"
   }
 }

@@ -83,5 +83,5 @@
       }
     ]
   },
-  "include": ["packages/*/src", "packages/*/codegen", "vite.config.ts"]
+  "include": ["packages/*/src", "packages/*/codegen", "packages/*/vite.config.ts", "vite.config.ts"]
 }

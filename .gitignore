@@ -4,3 +4,4 @@ dist/
 *.sqlite-*
 .env
 config.local.yaml
+build/

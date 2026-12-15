@@ -19,6 +19,28 @@ jobs:
       # Lint, format, type-check (effect-tsgo), generated-client drift, unit tests.
       - run: pnpm check
 
+  # Every master push also publishes the packed server (one .mjs for `node`) and a Linux x64 single binary.
+  nightly-artifacts:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v3
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @slack-mcp/server run pack
+      - run: pnpm --filter @slack-mcp/server run pack:exe
+      - id: version
+        run: echo "tag=$(jq -r .version packages/server/package.json)-nightly.$(date -u +%Y%m%d).${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - run: |
+          mkdir -p out
+          cp packages/server/dist/server.mjs "out/slack-mcp-${{ steps.version.outputs.tag }}.mjs"
+          cp packages/server/build/server "out/slack-mcp-${{ steps.version.outputs.tag }}-linux-x64"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slack-mcp-${{ steps.version.outputs.tag }}
+          path: out/
+
   # Every master push publishes a prerelease image: `:nightly` and `:x.y.z-nightly.<date>.<sha>`.
   nightly:
     needs: check
