@@ -15,6 +15,7 @@ import * as Logger from "effect/Logger";
 import * as Socket from "effect/socket/Socket";
 import { createServer } from "node:http";
 
+import { BackgroundForked, BackgroundLoops } from "./BackgroundLive.ts";
 import { ServerConfig } from "./config/ServerConfig.ts";
 import { ServerConfigLive, StdioServerConfigLive } from "./config/ServerConfigLive.ts";
 import { HostedRoutesLive } from "./http/hosted-routes.ts";
@@ -53,16 +54,17 @@ const StartupLog = Layer.effectDiscard(
 );
 
 const ServerLive = HttpRouter.serve(
-  Layer.mergeAll(McpLive, RoutesLive, HostedRoutesLive, PrometheusRoutesLive, StartupLog),
+  Layer.mergeAll(McpLive, RoutesLive, HostedRoutesLive, PrometheusRoutesLive, StartupLog, BackgroundLoops),
 ).pipe(
   Layer.provide(HttpServerLive),
+  Layer.provide(BackgroundForked),
   Layer.provide(ServicesLive),
   Layer.provide(ObservabilityLive),
   Layer.provideMerge(ServerConfigLive),
   Layer.provide(PlatformLive),
 );
 
-const StdioServerLive = Layer.mergeAll(StdioLive, StartupLog).pipe(
+const StdioServerLive = Layer.mergeAll(StdioLive, StartupLog, BackgroundLoops).pipe(
   Layer.provide(ServicesLive),
   Layer.provide(ObservabilityStdio),
   Layer.provideMerge(StdioServerConfigLive),

@@ -2,11 +2,12 @@ import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpServer from "effect/ai/McpServer";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { ClientPreferencesMiddleware } from "../http/ClientPreferencesMiddleware.ts";
 import { PrincipalMiddleware } from "../http/PrincipalMiddleware.ts";
-import { SubscriptionsLive } from "../subscriptions/SubscriptionsLive.ts";
+import { Subscriptions } from "../subscriptions/Subscriptions.ts";
 import { SubscriptionEvent, SubscriptionResource } from "./SubscriptionEvents.ts";
 import { ToolTelemetry } from "./ToolTelemetry.ts";
 import { ToolVisibility } from "./ToolVisibility.ts";
@@ -37,6 +38,18 @@ const WebhookToolkit = McpServer.toolkit(WebhookTools).pipe(Layer.provide(Webhoo
  * Every tool, resource and event. Without `webhooks` the webhook tools are left out: a new webhook's
  * secret is claimed over HTTP, which stdio has none of.
  */
+/** Forwards subscription changes as `notifications/resources/updated` to connected clients. */
+const SubscriptionNotifications = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const subscriptions = yield* Subscriptions;
+    yield* subscriptions.updated.pipe(
+      Stream.runForEach((uri) => server.notifications["notifications/resources/updated"]({ uri })),
+      Effect.forkScoped,
+    );
+  }),
+);
+
 export const registrations = (options: { readonly webhooks: boolean }) =>
   Layer.mergeAll(
     (options.webhooks ? Layer.merge(CoreTools, WebhookToolkit) : CoreTools).pipe(
@@ -44,7 +57,8 @@ export const registrations = (options: { readonly webhooks: boolean }) =>
     ),
     SubscriptionResource,
     SubscriptionEvent,
-  ).pipe(Layer.provide(SubscriptionsLive));
+    SubscriptionNotifications,
+  );
 
 export const serverInfo = {
   name: "slack-mcp",

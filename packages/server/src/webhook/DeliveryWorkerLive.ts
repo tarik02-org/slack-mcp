@@ -1,13 +1,13 @@
 /** Delivers queued webhook events: signs, posts through the egress client, records the attempt. */
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Mac from "effect/crypto/Mac";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
-import * as Schedule from "effect/Schedule";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { webhookDeliveries, webhookDuration, webhooksDeactivated } from "../observability/metrics.ts";
@@ -17,6 +17,7 @@ import { WebhookStore } from "../storage/WebhookStore.ts";
 import type { DueDelivery } from "../storage/WebhookStore.ts";
 import { afterAttempt, outcomeOfStatus } from "./delivery.ts";
 import type { Outcome, Policy } from "./delivery.ts";
+import { DeliveryWorker } from "./DeliveryWorker.ts";
 import { EgressClient } from "./EgressClient.ts";
 import type { Webhook } from "./schema.ts";
 import { secretContext } from "./WebhooksLive.ts";
@@ -47,11 +48,13 @@ const signedHeaders = Effect.fn("DeliveryWorker.signedHeaders")(function* (
   };
 });
 
-export const DeliveryWorkerLive = Layer.effectDiscard(
+export const DeliveryWorkerLive = Layer.effect(
+  DeliveryWorker,
   Effect.gen(function* () {
     const config = yield* ServerConfig;
     const store = yield* WebhookStore;
     const box = yield* SecretBox;
+    const mac = yield* Mac.Mac;
     const egress = yield* EgressClient;
     const policy: Policy = {
       maxAttempts: config.webhooks.retry.maxAttempts,
@@ -84,6 +87,7 @@ export const DeliveryWorkerLive = Layer.effectDiscard(
           SecretUnreadable: (error) => failed(error, { _tag: "Blocked" }, true),
           EncryptionUnavailable: (error) => failed(error, { _tag: "Blocked" }, true),
           SecretMalformed: (error) => failed(error, { _tag: "Blocked" }, true),
+          CryptoError: (error) => failed(error, { _tag: "Blocked" }, true),
         }),
       );
       const now = yield* Clock.currentTimeMillis;
@@ -135,6 +139,6 @@ export const DeliveryWorkerLive = Layer.effectDiscard(
       ),
     );
 
-    yield* tick.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(1))), Effect.forkScoped);
+    return DeliveryWorker.of({ tick: Effect.provideService(tick, Mac.Mac, mac) });
   }),
 );

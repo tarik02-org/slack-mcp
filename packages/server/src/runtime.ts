@@ -15,6 +15,7 @@ import { SqlAtomicLive } from "./storage/SqlAtomicLive.ts";
 import { SqlLive } from "./storage/SqlLive.ts";
 import { SubscriptionStoreLive } from "./storage/SubscriptionStoreLive.ts";
 import { WebhookStoreLive } from "./storage/WebhookStoreLive.ts";
+import { SubscriptionsLive } from "./subscriptions/SubscriptionsLive.ts";
 import { DeliveryWorkerLive } from "./webhook/DeliveryWorkerLive.ts";
 import { EgressClientLive } from "./webhook/EgressClientLive.ts";
 import { WebhooksLive } from "./webhook/WebhooksLive.ts";
@@ -24,16 +25,19 @@ const StorageLive = Layer.mergeAll(WebhookStoreLive, SubscriptionStoreLive, Inst
   Layer.provideMerge(SqlLive),
 );
 
-export const ServicesLive = Layer.mergeAll(
-  PassthroughAuthLive,
-  HostedAuthLive,
-  EventSourceLive,
-  EventAuthorizationsLive,
-  MemberDirectoryLive,
-  SlackCallsLive,
-  WebhooksLive,
-  DeliveryWorkerLive,
-).pipe(
+export const ServicesLive = SubscriptionsLive.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      PassthroughAuthLive,
+      HostedAuthLive,
+      EventSourceLive,
+      EventAuthorizationsLive,
+      MemberDirectoryLive,
+      SlackCallsLive,
+      WebhooksLive,
+      DeliveryWorkerLive,
+    ),
+  ),
   Layer.provideMerge(UserTokensLive),
   Layer.provideMerge(Layer.mergeAll(SecretBoxLive, EgressClientLive)),
   Layer.provideMerge(StorageLive),

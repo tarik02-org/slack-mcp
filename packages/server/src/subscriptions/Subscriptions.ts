@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
@@ -71,5 +72,16 @@ export class Subscriptions extends Context.Service<
       id: string,
       after: number | null,
     ) => Effect.Effect<InboxStream, SubscriptionNotFound | StorageError, Scope.Scope>;
+    /** URIs of subscription resources that changed (an event, an end), for `notifications/resources/updated`. */
+    readonly updated: Stream.Stream<string>;
+    /** Routes one verified HTTP Events API delivery of a configured app. */
+    readonly ingest: (appId: string, payload: Schema.Json) => Effect.Effect<void>;
+    /**
+     * Ends the passthrough subscriptions a restart orphaned, then runs the Socket Mode feeds of the
+     * configured apps until interrupted. Long-lived runtimes fork it once.
+     */
+    readonly runFeeds: Effect.Effect<void>;
+    /** Ends expired subscriptions and forgets old tombstones and inbox events; run every minute or so. */
+    readonly sweep: Effect.Effect<void>;
   }
 >()("@slack-mcp/server/Subscriptions") {}

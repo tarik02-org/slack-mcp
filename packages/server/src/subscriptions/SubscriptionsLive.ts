@@ -1,4 +1,3 @@
-import * as McpServer from "effect/ai/McpServer";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
@@ -12,15 +11,18 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
+import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { ownerKey } from "../auth/principal.ts";
 import type { Principal } from "../auth/principal.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { decodeEventCallback } from "../events/event.ts";
 import type { EventCallback } from "../events/event.ts";
 import { EventAuthorizations } from "../events/EventAuthorizations.ts";
 import { EventSource } from "../events/EventSource.ts";
 import type { EventFeed } from "../events/EventSource.ts";
+import { received } from "../events/telemetry.ts";
 import { route } from "../events/subscription.ts";
 import { eventsRouted, subscriptionsActive, subscriptionsEnded } from "../observability/metrics.ts";
 import { SubscriptionStore } from "../storage/SubscriptionStore.ts";
@@ -52,7 +54,6 @@ const utf8 = new TextEncoder();
 
 export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   const config = yield* ServerConfig;
-  const server = yield* McpServer.McpServer;
   const eventSource = yield* EventSource;
   const authorizations = yield* EventAuthorizations;
   const webhooks = yield* Webhooks;
@@ -67,17 +68,12 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   const passthroughFeeds = new Map<string, string>();
   const live = yield* PubSub.unbounded<LiveItem>();
 
-  const notify = (uri: string) => server.notifications["notifications/resources/updated"]({ uri });
+  const updates = yield* PubSub.unbounded<string>();
+  const notify = (uri: string) => PubSub.publish(updates, uri);
 
-  /** Server-held feeds: every configured app with an event transport. */
-  const configuredFeed = (appId: string): EventFeed | undefined => {
-    const app = config.apps.find((candidate) => candidate.id === appId);
-    return app === undefined || app.events._tag === "None"
-      ? undefined
-      : app.events._tag === "SocketMode"
-        ? { _tag: "SocketMode", appToken: app.events.appToken }
-        : { _tag: "Http", appId: app.id };
-  };
+  /** Whether the server receives the app's events itself (Socket Mode or the HTTP Events API). */
+  const hasServerFeed = (appId: string) =>
+    config.apps.some((candidate) => candidate.id === appId && candidate.events._tag !== "None");
 
   const publishWebhook = (webhookId: string, event: Parameters<typeof webhooks.publish>[1]) =>
     webhooks
@@ -238,14 +234,20 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     }
     const owner = ownerKey(principal);
     const appId = principal.identity.appId ?? unknownApp;
-    const serverFeed = configuredFeed(appId);
+    const serverFeed = hasServerFeed(appId);
     const clientToken = principal._tag === "Passthrough" ? principal.appToken : undefined;
-    if (serverFeed === undefined && clientToken === undefined) {
+    if (!serverFeed && clientToken === undefined) {
       return yield* new SubscriptionRejected(
         principal._tag === "Passthrough"
           ? { message: "send X-Slack-App-Token (xapp-, connections:write) to receive events", reason: "NoAppToken" }
           : { message: "this app has no event transport configured", reason: "NoEventFeed" },
       );
+    }
+    if (!serverFeed && !eventSource.socketMode) {
+      return yield* new SubscriptionRejected({
+        message: "this deployment receives events only for its configured apps",
+        reason: "NoEventFeed",
+      });
     }
     if (request.sinks.webhookId !== null) {
       yield* webhooks
@@ -312,14 +314,12 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     );
 
     // The server's own feed for a configured app runs already; otherwise the client's token feeds it.
-    if (serverFeed === undefined && clientToken !== undefined) {
+    if (!serverFeed && clientToken !== undefined) {
       const feedKey = `client:${yield* digest.digestHex(Digest.sha256, utf8.encode(Redacted.value(clientToken)))}`;
       passthroughFeeds.set(id, feedKey);
       feedTokens.set(feedKey, clientToken);
       yield* Effect.logDebug("client event feed starting").pipe(Effect.annotateLogs({ subscription: id }));
-      yield* FiberMap.run(feeds, feedKey, { onlyIfMissing: true })(
-        runFeed(feedKey, { _tag: "SocketMode", appToken: clientToken }),
-      );
+      yield* FiberMap.run(feeds, feedKey, { onlyIfMissing: true })(runFeed(feedKey, { appToken: clientToken }));
     }
     return info;
   });
@@ -413,35 +413,63 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     yield* Metric.update(subscriptionsActive, yield* store.countActive);
   }).pipe(Effect.catchTag("StorageError", (error) => Effect.logError("subscription sweep failed", Cause.fail(error))));
 
-  // A restart loses every client token, so passthrough subscriptions cannot be fed any more.
-  const orphaned = yield* store
-    .endPassthrough("Restarted", (yield* Clock.currentTimeMillis) + Duration.toMillis(tombstoneLifetime))
-    .pipe(Effect.orDie);
-  for (const record of orphaned) {
-    if (record.info.sinks.webhookId !== null) {
-      yield* publishWebhook(record.info.sinks.webhookId, {
-        id: `ended_${record.info.id}`,
-        type: "subscription.ended",
-        data: { subscriptionId: record.info.id, reason: "Restarted" },
-      });
+  const runFeeds = Effect.gen(function* () {
+    // A restart loses every client token, so passthrough subscriptions cannot be fed any more.
+    const orphaned = yield* store
+      .endPassthrough("Restarted", (yield* Clock.currentTimeMillis) + Duration.toMillis(tombstoneLifetime))
+      .pipe(Effect.orDie);
+    for (const record of orphaned) {
+      if (record.info.sinks.webhookId !== null) {
+        yield* publishWebhook(record.info.sinks.webhookId, {
+          id: `ended_${record.info.id}`,
+          type: "subscription.ended",
+          data: { subscriptionId: record.info.id, reason: "Restarted" },
+        });
+      }
     }
-  }
-
-  for (const app of config.apps) {
-    const feed = configuredFeed(app.id);
-    if (feed === undefined) {
-      continue;
-    }
-    const key = `app:${app.id}`;
-    if (feed._tag === "SocketMode") {
+    for (const app of config.apps) {
+      yield* Effect.logInfo("event feed starting").pipe(
+        Effect.annotateLogs({ app: app.id, transport: app.events._tag }),
+      );
+      if (app.events._tag !== "SocketMode") {
+        continue;
+      }
+      const key = `app:${app.id}`;
+      const feed = { appToken: app.events.appToken };
       feedTokens.set(key, feed.appToken);
+      yield* FiberMap.run(feeds, key)(runFeed(key, feed).pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30)))));
     }
-    yield* Effect.logInfo("event feed starting").pipe(Effect.annotateLogs({ app: app.id, transport: feed._tag }));
-    yield* FiberMap.run(feeds, key)(runFeed(key, feed).pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30)))));
-  }
-  yield* sweep.pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkScoped);
+    return yield* Effect.never;
+  });
 
-  return Subscriptions.of({ subscribe, unsubscribe, list, read, poll, stream });
+  /** An HTTP Events API delivery: routed now, so a request-scoped runtime finishes it within the request. */
+  const ingest = Effect.fn("Subscriptions.ingest")(function* (appId: string, payload: Schema.Json) {
+    const callback = decodeEventCallback(payload);
+    if (Option.isNone(callback)) {
+      return;
+    }
+    yield* received("http")(callback.value);
+    yield* dispatch(`app:${appId}`, callback.value).pipe(
+      Effect.catchTag("StorageError", (error) =>
+        Effect.logError("an event could not be routed", Cause.fail(error)).pipe(
+          Effect.annotateLogs({ operation: error.operation }),
+        ),
+      ),
+    );
+  });
+
+  return Subscriptions.of({
+    subscribe,
+    unsubscribe,
+    list,
+    read,
+    poll,
+    stream,
+    updated: Stream.fromPubSub(updates),
+    ingest,
+    runFeeds,
+    sweep,
+  });
 });
 
 export const SubscriptionsLive = Layer.effect(Subscriptions, makeSubscriptions());

@@ -11,7 +11,8 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
-import { EventSource } from "../events/EventSource.ts";
+import { Background } from "../Background.ts";
+import { Subscriptions } from "../subscriptions/Subscriptions.ts";
 import { verifySlackRequest } from "../signing/hmac.ts";
 import { Webhooks } from "../webhook/Webhooks.ts";
 
@@ -48,7 +49,8 @@ const AppParams = Schema.Struct({ appId: Schema.String });
  */
 const slackEvents = Effect.gen(function* () {
   const config = yield* ServerConfig;
-  const eventSource = yield* EventSource;
+  const subscriptions = yield* Subscriptions;
+  const background = yield* Background;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { appId } = yield* HttpRouter.schemaPathParams(AppParams);
   const app = config.apps.find((candidate) => candidate.id === appId);
@@ -78,7 +80,8 @@ const slackEvents = Effect.gen(function* () {
   if (Option.isSome(challenge)) {
     return HttpServerResponse.text(challenge.value.challenge);
   }
-  yield* eventSource.publishHttp(appId, payload.value);
+  // Acknowledged at once: Slack retries what takes longer than three seconds.
+  yield* background.run(subscriptions.ingest(appId, payload.value));
   return HttpServerResponse.empty({ status: 200 });
 }).pipe(
   Effect.catchTags({
