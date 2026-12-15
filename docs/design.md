@@ -418,7 +418,7 @@ no OpenTelemetry SDK.
 - **Packaging** **[done]**: `vp pack` bundles the server and every dependency into one
   `dist/server.mjs` (~6.7 MB; Better Auth's lazily loaded dialects are inlined) that runs with
   `node`; `pack:exe` wraps it into a Node SEA single binary (`build/server`, Linux x64 in CI).
-- **Image** **[done]**: the Linux SEA binaries the workflows already build (`pack:exe:linux`, handed over as an artifact) on `gcr.io/distroless/cc-debian13:nonroot`, plus `libatomic` (Node links it; distroless/cc lacks it) copied from the digest-pinned `node:26.13.1-slim`. No install or build inside Docker; per-arch stages only copy, so multi-arch needs no QEMU. Locally: `pack:exe:linux`, then `docker build .`. The database path must be on a writable volume (e.g. `/data`).
+- **Image** **[done]**: the bundle the workflows already build (`vp pack`, handed over as an artifact) and the official `node` binary (with `libatomic`, which distroless/cc lacks) from the digest-pinned `node:26.13.1-slim`, on `gcr.io/distroless/cc-debian13:nonroot`. Not the SEA binary: its injected ELF layout is refused by some kernels' loaders (Oracle UEK 6.12 on aarch64 answers "exec format error"; it runs through `ld-linux`). No install or build inside Docker; per-arch stages only copy, so multi-arch needs no QEMU. Locally: `pnpm --filter @slack-mcp/server run pack`, then `docker build .`. The database path must be on a writable volume (e.g. `/data`).
 - **Cloudflare Workers** **[done, run locally only]**: `packages/cloudflare` is an Alchemy
   Effect-native Worker (`Cloudflare.Worker`) and its stack (`alchemy.run.ts`): a D1 database
   (`Cloudflare.D1.Database`, used through Alchemy's deferred `D1Layer` SQL client and by Better

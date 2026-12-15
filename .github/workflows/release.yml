@@ -82,13 +82,12 @@ jobs:
       - name: Build the binaries
         run: pnpm --filter @slack-mcp/server run ${{ matrix.pack }}
 
-      # Artifacts drop the executable bit; the Dockerfile sets it again.
-      - name: Keep the Linux binaries for the image
+      - name: Keep the bundle for the image
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-binaries
-          path: packages/server/build/server-linux-*
+          name: image-bundle
+          path: packages/server/dist/server.mjs
           retention-days: 1
 
       - name: Collect the assets
@@ -119,11 +118,11 @@ jobs:
         with:
           ref: v${{ needs.version.outputs.version }}
 
-      - name: Download the Linux binaries
+      - name: Download the bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: image-binaries
-          path: packages/server/build/
+          name: image-bundle
+          path: packages/server/dist/
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
