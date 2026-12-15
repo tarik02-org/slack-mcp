@@ -1,0 +1,67 @@
+/**
+ * Resolves the principal of every MCP request before the MCP server sees it. Failures are HTTP
+ * answers (401 with `WWW-Authenticate`, 403, 429, 502), not JSON-RPC errors, so MCP clients can
+ * start OAuth discovery on a 401.
+ */
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+
+import { PassthroughAuth } from "../auth/PassthroughAuth.ts";
+import { CurrentPrincipal } from "../auth/principal.ts";
+import { ServerConfig } from "../config/ServerConfig.ts";
+
+/** User tokens, including rotating ones (`xoxe.xoxp-`). */
+const userToken = /^Bearer\s+((?:xoxe\.)?xoxp-\S+)$/;
+
+const refuse = (status: number, error: string, message: string, headers: Record<string, string> = {}) =>
+  Effect.succeed(HttpServerResponse.jsonUnsafe({ error, message }, { status, headers }));
+
+export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrincipal }>()(
+  Effect.gen(function* () {
+    const passthrough = yield* PassthroughAuth;
+    const config = yield* ServerConfig;
+    const challenge = `Bearer realm="slack-mcp", resource_metadata="${new URL("/.well-known/oauth-protected-resource", config.server.publicUrl).href}"`;
+
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const authorization = request.headers["authorization"];
+        if (authorization === undefined) {
+          return yield* refuse(401, "unauthorized", "send a Slack user token or sign in", {
+            "www-authenticate": challenge,
+          });
+        }
+        const passthroughToken = userToken.exec(authorization)?.[1];
+        if (passthroughToken === undefined) {
+          // TODO(hosted): verify Better Auth access tokens (`requireMcpAuth`) and load the user's stored Slack token.
+          return yield* refuse(401, "unauthorized", "hosted sign-in is not available yet; send a Slack user token", {
+            "www-authenticate": challenge,
+          });
+        }
+        const appToken = request.headers["x-slack-app-token"];
+
+        const principal = yield* passthrough.authenticate({
+          userToken: Redacted.make(passthroughToken),
+          appToken: appToken === undefined ? undefined : Redacted.make(appToken),
+          clientAddress: Option.getOrUndefined(request.remoteAddress),
+        });
+        return yield* Effect.provideService(httpEffect, CurrentPrincipal, principal);
+      }).pipe(
+        Effect.catchTags({
+          PassthroughDisabled: (error) => refuse(403, "passthrough_disabled", error.message),
+          InvalidSlackToken: (error) =>
+            refuse(401, "invalid_token", error.message, { "www-authenticate": `${challenge}, error="invalid_token"` }),
+          AppNotAllowed: (error) => refuse(403, "app_not_allowed", error.message),
+          TooManyRequests: (error) =>
+            refuse(429, "too_many_requests", error.message, {
+              "retry-after": `${Math.max(1, Math.ceil(error.retryAfterMillis / 1000))}`,
+            }),
+          SlackUnavailable: (error) => refuse(502, "slack_unavailable", error.message),
+        }),
+      );
+  }),
+);

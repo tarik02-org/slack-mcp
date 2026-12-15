@@ -1,0 +1,38 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Layer from "effect/Layer";
+import * as Socket from "effect/socket/Socket";
+import { createServer } from "node:http";
+
+import { ServerConfig } from "./config/ServerConfig.ts";
+import { ServerConfigLive } from "./config/ServerConfigLive.ts";
+import { RoutesLive } from "./http/routes.ts";
+import { McpLive } from "./mcp/McpLive.ts";
+import { ServicesLive } from "./runtime.ts";
+
+const PlatformLive = Layer.mergeAll(
+  NodeServices.layer,
+  NodeCrypto.layer,
+  FetchHttpClient.layer,
+  Socket.layerWebSocketConstructorGlobal,
+);
+
+const HttpServerLive = Layer.unwrap(
+  Effect.map(ServerConfig, (config) =>
+    NodeHttpServer.layer(createServer, { port: config.server.port, host: config.server.host }),
+  ),
+);
+
+const ServerLive = HttpRouter.serve(Layer.mergeAll(McpLive, RoutesLive)).pipe(
+  Layer.provide(HttpServerLive),
+  Layer.provide(ServicesLive),
+  Layer.provideMerge(ServerConfigLive),
+  Layer.provide(PlatformLive),
+);
+
+NodeRuntime.runMain(Layer.launch(ServerLive));

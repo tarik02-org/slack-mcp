@@ -86,6 +86,8 @@ export default defineConfig({
       "import/no-duplicates": "error",
       // `_tag` is Effect's discriminator for unions, errors, and results.
       "no-underscore-dangle": ["error", { allow: ["_tag"] }],
+      // `Chat.postMessage` is Slack's Web API method; this server has no window.postMessage to guard.
+      "unicorn/require-post-message-target-origin": "off",
       "no-restricted-imports": restrictImports([noNodeImports, noSql, noRelativeIntoPackages, noSlackSdk]),
       "no-restricted-globals": [
         "error",

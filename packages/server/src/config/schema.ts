@@ -60,6 +60,8 @@ const make = <S extends Schema.Top>(secret: S) => {
     publicUrl: Schema.String,
     host: Schema.String.pipe(withDefault("0.0.0.0")),
     port: Schema.Int.pipe(withDefault(8080)),
+    /** The Slack Web API base; point it at a local fake to try the server without Slack. */
+    slackApiUrl: Schema.String.pipe(withDefault("https://slack.com/api/")),
     /** SQLite file of hosted mode. */
     database: Schema.String.pipe(withDefault("./data/slack-mcp.sqlite")),
     /** AES-256-GCM key (base64, 32 bytes) for tokens and webhook secrets at rest. Required by hosted mode. */

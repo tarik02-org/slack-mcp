@@ -1,0 +1,27 @@
+# Copy to config.yaml (ignored by git) or point SLACK_MCP_CONFIG at your own file.
+# Secrets are never written here: `!env NAME`, `!env? NAME` (optional), `!file /path`.
+server:
+  publicUrl: http://localhost:8080
+  port: 8080
+  host: 127.0.0.1
+  database: ./data/slack-mcp.sqlite
+  encryptionKey: !env? SLACK_MCP_ENCRYPTION_KEY
+
+# Hosted mode (not implemented yet): apps users sign in through.
+apps: []
+#  - id: A0CPGBNNY10
+#    name: Агєнтура Тараса
+#    clientId: "167637844023.12798396780034"
+#    clientSecret: !env APP_AGENTURA_CLIENT_SECRET
+#    userScopes: [channels:history, chat:write, reactions:write, search:read]
+#    events: { _tag: SocketMode, appToken: !file /run/secrets/agentura-xapp }
+#    attribution: { footer: "*Sent using* {appName}" }
+
+passthrough:
+  enabled: true
+  allowedApps: []
+  limits: { requestsPerSecond: 5, maxSubscriptions: 20 }
+  attribution: { footer: "*Sent using* {appName}" }
+
+webhooks:
+  egress: { allow: [] }
