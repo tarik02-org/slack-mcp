@@ -35,6 +35,9 @@ export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principa
   "@slack-mcp/server/CurrentPrincipal",
 ) {}
 
-/** What a principal's subscriptions and webhooks are stored under: a user, or a user token's hash. */
+/**
+ * What a principal's subscriptions and webhooks belong to: the Slack identity (team, user, app), so
+ * the same person keeps them across new tokens and across passthrough and hosted sign-in.
+ */
 export const ownerKey = (principal: Principal) =>
-  principal._tag === "Passthrough" ? `token:${principal.tokenKey}` : `user:${principal.userId}`;
+  `slack:${principal.identity.teamId}:${principal.identity.userId}:${principal.identity.appId ?? "-"}`;

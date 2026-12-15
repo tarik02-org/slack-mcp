@@ -164,7 +164,6 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
     get,
     remove,
     removeOwnedBy: store.removeByOwner,
-    removeIdlePassthrough: store.removeIdlePassthrough,
     rotateSecret,
     test,
     deliveries,

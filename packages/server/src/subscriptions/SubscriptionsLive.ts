@@ -31,8 +31,6 @@ const defaultLifetime = Duration.hours(1);
 const maxLifetime = Duration.hours(24);
 /** An ended subscription stays readable this long, so clients can learn why it ended. */
 const tombstoneLifetime = Duration.hours(1);
-/** Passthrough webhooks without a live subscription are removed after this grace. */
-const webhookGrace = Duration.hours(1);
 const inboxCapacity = 200;
 /** Event ids remembered to drop Slack's redeliveries. */
 const seenCapacity = 10_000;
@@ -339,16 +337,6 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     );
     const gone = new Set(expired.filter((entry) => entry.info.status === "Ended").map((entry) => entry.info.id));
     yield* Ref.update(entries, (map) => new Map([...map].filter(([id]) => !gone.has(id))));
-
-    // Passthrough stores nothing beyond its sessions: webhooks of owners with no live subscription go.
-    const liveOwners = new Set(
-      [...(yield* Ref.get(entries)).values()]
-        .filter((entry) => entry.info.status === "Active")
-        .map((entry) => entry.owner),
-    );
-    yield* webhooks
-      .removeIdlePassthrough(liveOwners, now - Duration.toMillis(webhookGrace))
-      .pipe(Effect.catchTag("StorageError", () => Effect.logWarning("could not remove idle passthrough webhooks")));
   });
   yield* sweep.pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkScoped);
 

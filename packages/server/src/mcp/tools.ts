@@ -82,12 +82,12 @@ const SecretClaim = Schema.Struct({
 
 export const WebhooksCreate = Tool.make("webhooks_create", {
   description:
-    "Register an https endpoint for subscription events. Signs with Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature) by default, or GitHub-style X-Hub-Signature-256. Returns a one-time link to the signing secret; give it to the user, do not open it.",
+    "Register an https endpoint for subscription events. Signs with Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature) by default, or GitHub-style X-Hub-Signature-256. Returns a one-time link to the signing secret; give it to the user, do not open it. Webhooks belong to your Slack identity and outlive this session, but in bring-your-own-token mode the server holds no credentials: events reach a webhook only while some session of yours with an app token is connected. Always-on delivery needs hosted sign-in.",
   parameters: Schema.Struct({
     url: Schema.String,
     format: Schema.optionalKey(Schema.Literals(["standard_webhooks", "github"])),
   }),
-  success: Schema.Struct({ webhook: Webhook, ...SecretClaim.fields }),
+  success: Schema.Struct({ webhook: Webhook, ...SecretClaim.fields, delivery: Schema.String }),
   failure: ToolFailure,
   dependencies,
 }).annotate(Tool.Readonly, false);

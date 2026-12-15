@@ -37,11 +37,6 @@ export class Webhooks extends Context.Service<
     readonly get: (owner: string, id: string) => Effect.Effect<Webhook, WebhookNotFound | StorageError>;
     readonly remove: (owner: string, id: string) => Effect.Effect<void, WebhookNotFound | StorageError>;
     readonly removeOwnedBy: (owner: string) => Effect.Effect<void, StorageError>;
-    /** Passthrough stores nothing past its sessions: drops `token:` webhooks whose owner has no live subscription. */
-    readonly removeIdlePassthrough: (
-      liveOwners: ReadonlySet<string>,
-      createdBefore: number,
-    ) => Effect.Effect<void, StorageError>;
     readonly rotateSecret: (
       owner: string,
       id: string,
