@@ -17,8 +17,10 @@ apps: []
 #    clientId: "167637844023.12798396780034"
 #    clientSecret: !env APP_AGENTURA_CLIENT_SECRET
 #    # users:read and users:read.email are always added (Better Auth needs an email).
-#    userScopes: [channels:history, groups:history, im:history, mpim:history, chat:write, reactions:write,
-#      search:read, files:read, files:write, canvases:read, canvases:write]
+#    userScopes: [channels:history, groups:history, im:history, mpim:history, channels:read, groups:read,
+#      im:read, mpim:read, channels:write, groups:write, im:write, mpim:write, chat:write, reactions:read,
+#      reactions:write, emoji:read, search:read, files:read, files:write, canvases:read, canvases:write,
+#      lists:read, lists:write]
 #    events: { _tag: SocketMode, appToken: !file /run/secrets/agentura-xapp }
 #    attribution: { footer: "*Sent using* {appName}" }
 
