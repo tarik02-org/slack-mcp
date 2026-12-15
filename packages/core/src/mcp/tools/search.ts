@@ -1,6 +1,7 @@
 /** Search: messages and files through Slack search, channels and people through cached lists. */
 import * as Conversations from "@slack-mcp/slack/web/conversations";
 import { SearchFilesResponse, SearchMessagesResponse } from "@slack-mcp/slack/web/schemas";
+import type { Match } from "@slack-mcp/slack/web/schemas";
 import * as Emoji from "@slack-mcp/slack/web/emoji";
 import * as Search from "@slack-mcp/slack/web/search";
 import * as Tool from "effect/ai/Tool";
@@ -11,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { CurrentPrincipal } from "../../auth/principal.ts";
 import { MemberDirectory } from "../../mentions/MemberDirectory.ts";
 import { isPublicChannel } from "../../search/visibility.ts";
-import { asJson } from "./common.ts";
+import { asJson, mentionNames } from "./common.ts";
 import { ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -29,19 +30,61 @@ const FindParams = Schema.Struct({
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
 });
 
+const CompactMatch = Schema.Struct({
+  text: Schema.String,
+  user: Schema.NullOr(Schema.String),
+  username: Schema.NullOr(Schema.String),
+  channel: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) })),
+  ts: Schema.NullOr(Schema.String),
+  /** The thread's parent, when the match is a reply. */
+  thread_ts: Schema.NullOr(Schema.String),
+  permalink: Schema.NullOr(Schema.String),
+  /** Ids of attached files, for read_file. */
+  files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+const FileIds = Schema.Array(Schema.Struct({ id: Schema.String }));
+const decodeFileIds = Schema.decodeUnknownOption(FileIds);
+
+/** A search match reduced to what identifies and quotes it. Slack's permalink names the thread of a reply. */
+export const compactMatch = (match: Match): typeof CompactMatch.Type => {
+  const threadTs = match.permalink === undefined ? null : URL.parse(match.permalink)?.searchParams.get("thread_ts");
+  const files = decodeFileIds(match.files);
+  return {
+    text: match.text ?? "",
+    user: match.user ?? null,
+    username: match.username ?? null,
+    channel: match.channel?.id === undefined ? null : { id: match.channel.id, name: match.channel.name ?? null },
+    ts: match.ts ?? null,
+    thread_ts: threadTs === undefined || threadTs === null || threadTs === match.ts ? null : threadTs,
+    permalink: match.permalink ?? null,
+    ...(files._tag === "Some" && files.value.length > 0 ? { files: files.value.map((file) => file.id) } : {}),
+  };
+};
+
 export const SearchMessages = Tool.make("search_messages", {
   description:
-    "Search messages (needs search:read). Public channels only by default, like Slack's own search_public; set include_private for private channels, DMs, and group DMs too. Private results are filtered out of each page, so a page can hold fewer than `count` matches. Results are Slack's matches with permalinks.",
+    "Search messages (needs search:read). Public channels only by default, like Slack's own search_public; set include_private for private channels, DMs, and group DMs too. Private results are filtered out of each page, so a page can hold fewer than `count` matches. Each match is its text, author, channel, ts (and thread_ts for a reply), and permalink; set full for Slack's whole match (blocks, attachments, files).",
   parameters: Schema.Struct({
     ...SearchParams.fields,
     include_private: Schema.optionalKey(
       Schema.Boolean.annotate({ description: "Also private channels, DMs, and group DMs (default false)." }),
     ),
+    full: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Slack's whole match objects instead of the compact ones (default false).",
+      }),
+    ),
   }),
   success: Schema.Struct({
-    messages: Schema.Json,
+    matches: Schema.Array(Schema.Union([CompactMatch, Schema.Json])),
+    page: Schema.Finite,
+    pages: Schema.Finite,
+    total: Schema.Finite,
     /** Matches of this page left out because they were not public. */
     filtered_out: Schema.Finite,
+    /** Mentioned user ids → display names. */
+    mentions: Schema.Record(Schema.String, Schema.String),
   }),
   failure: ToolFailure,
   dependencies,
@@ -147,10 +190,22 @@ export const SearchToolsLive = SearchTools.toLayer(
         const matches = answer.messages?.matches ?? [];
         const kept =
           params.include_private === true ? matches : matches.filter((match) => isPublicChannel(match.channel));
-        const json = yield* messagesJson(
-          answer.messages === undefined ? answer : { ...answer, messages: { ...answer.messages, matches: kept } },
-        );
-        return { messages: json.messages ?? null, filtered_out: matches.length - kept.length };
+        const paging = answer.messages?.paging;
+        const directory = yield* Effect.flatMap(slack.userToken(yield* CurrentPrincipal), members.forToken);
+        return {
+          matches:
+            params.full === true
+              ? ((yield* messagesJson({ ok: true, messages: { matches: kept } })).messages?.matches ?? [])
+              : kept.map(compactMatch),
+          page: paging?.page ?? params.page ?? 1,
+          pages: paging?.pages ?? 1,
+          total: paging?.total ?? answer.messages?.total ?? kept.length,
+          filtered_out: matches.length - kept.length,
+          mentions: mentionNames(
+            kept.map((match) => match.text),
+            directory,
+          ),
+        };
       }),
 
       search_files: Effect.fn("Tools.search_files")(function* (params) {

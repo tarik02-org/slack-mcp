@@ -34,6 +34,9 @@ Mapping notes:
   we use `search.messages` (keyword search over everything the token sees) and drop matches whose
   channel is private, a DM or a group DM (`search/visibility.ts`, tested). A filtered page can hold
   fewer than `count` matches; `filtered_out` says how many were dropped.
+  Matches are compact by default (text, author, channel, `ts`, `thread_ts` from the permalink, permalink,
+  file ids, plus mention names): Slack's own carry blocks, attachments and channel metadata, many times the
+  text. `full: true` returns them whole.
 - Official `slack_get_file_upload_url` + `slack_complete_file_upload` are one `upload_file`.
 - `slack_create_conversation`: a `name` creates a channel (optionally private, inviting `users`);
   only `users` opens a DM or group DM.
