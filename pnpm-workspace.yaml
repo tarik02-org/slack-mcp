@@ -3,7 +3,8 @@ packages:
 
 catalog:
   "@effect/platform-node": ^4.2.1
-  "@effect/sql-sqlite-node": ^4.2.1
+  # Exact: patches/@effect__sql-sqlite-node@4.2.1.patch (statement-cache row-mode race) applies to this release only.
+  "@effect/sql-sqlite-node": 4.2.1
   "@effect/openapi-generator": ^4.2.1
   "@effect/tsgo": ^0.78.0
   "@effect/vitest": ^4.2.1
@@ -16,4 +17,5 @@ catalog:
   yaml: ^2.9.1
 
 patchedDependencies:
+  '@effect/sql-sqlite-node@4.2.1': patches/@effect__sql-sqlite-node@4.2.1.patch
   effect@4.2.1: patches/effect@4.2.1.patch

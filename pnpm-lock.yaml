@@ -171,7 +171,7 @@ catalogs:
       specifier: ^4.2.1
       version: 4.2.1
     '@effect/sql-sqlite-node':
-      specifier: ^4.2.1
+      specifier: 4.2.1
       version: 4.2.1
     '@effect/tsgo':
       specifier: ^0.78.0
@@ -199,6 +199,7 @@ catalogs:
       version: 2.9.1
 
 patchedDependencies:
+  '@effect/sql-sqlite-node@4.2.1': 82c7b5ae868b30093d1c27354d33692852cca3ae02470b99964e76ea6d86c072
   effect@4.2.1: 744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02
 
 importers:
@@ -231,7 +232,7 @@ importers:
         version: 4.2.1(effect@4.2.1(patch_hash=744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02))(redis@6.4.0)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02))
+        version: 4.2.1(patch_hash=82c7b5ae868b30093d1c27354d33692852cca3ae02470b99964e76ea6d86c072)(effect@4.2.1(patch_hash=744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02))
       '@slack-mcp/slack':
         specifier: workspace:*
         version: link:../slack
@@ -1800,7 +1801,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-sqlite-node@4.2.1(effect@4.2.1(patch_hash=744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02))':
+  '@effect/sql-sqlite-node@4.2.1(patch_hash=82c7b5ae868b30093d1c27354d33692852cca3ae02470b99964e76ea6d86c072)(effect@4.2.1(patch_hash=744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02))':
     dependencies:
       effect: 4.2.1(patch_hash=744871f06b9c2ab49c7a128205082925d29aa91341a8511528477c15f4261e02)
 

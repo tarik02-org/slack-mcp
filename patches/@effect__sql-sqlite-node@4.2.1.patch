@@ -1,0 +1,35 @@
+diff --git a/dist/SqliteClient.js b/dist/SqliteClient.js
+index 92ceaf7adde5678f4b4dc96b84b830c7f4ab88f3..8c2ff1abbc926ca7ad09948b7e033b42feec464a 100644
+--- a/dist/SqliteClient.js
++++ b/dist/SqliteClient.js
+@@ -116,6 +116,7 @@ export const make = options => Effect.gen(function* () {
+       return Effect.try({
+         try: () => {
+           statement.setReadBigInts(useSafeIntegers);
++          statement.setReturnArrays(false);
+           if (!raw || statement.columns().length > 0) {
+             return statement.all(...params);
+           }
+@@ -135,6 +136,7 @@ export const make = options => Effect.gen(function* () {
+       return Effect.try({
+         try: () => {
+           statement.setReadBigInts(useSafeIntegers);
++          statement.setReturnArrays(true);
+           return statement.all(...params);
+         },
+         catch: cause => new SqlError({
+@@ -156,10 +158,10 @@ export const make = options => Effect.gen(function* () {
+       });
+     });
+     const run = (sql, params, raw = false) => Effect.flatMap(Cache.get(prepareCache, sql), s => runStatement(s, params, raw));
+-    const runValues = (sql, params) => Effect.acquireUseRelease(Cache.get(prepareCache, sql), statement => {
+-      statement.setReturnArrays(true);
+-      return runStatementValues(statement, params);
+-    }, statement => Effect.sync(() => statement.setReturnArrays(false)));
++    // slack-mcp patch, ported from agents-framework's @effect/sql-sqlite-node@4.2.0 patch (still needed
++    // in 4.2.1): a cached statement is shared, so its row mode is set where it runs. Setting it around
++    // a yield let another fiber run the same statement in the wrong mode (arrays instead of objects).
++    const runValues = (sql, params) => Effect.flatMap(Cache.get(prepareCache, sql), statement => runStatementValues(statement, params));
+     const runValuesUnprepared = (sql, params) => Effect.flatMap(prepare(sql), statement => runStatementValuesUnprepared(statement, params));
+     return identity({
+       isTransaction: () => db.isTransaction,
