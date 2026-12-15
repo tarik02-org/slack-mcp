@@ -322,14 +322,73 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
   with `config.yaml`, `Secret`s as files (`!file`) and env (`!env`), `GET /healthz` probes. Hosting
   (DNS, ingress, TLS, Alchemy) comes later.
 
-## 13. CI and release
+## 13. CI and release **[done; needs a GitHub remote to run]**
 
-- **CI** **[done]**: `mise`, `pnpm install --frozen-lockfile`, `pnpm check`.
-- **Nightly** **[done]**: master pushes publish `ghcr.io/<repo>:nightly` and
-  `:x.y.z-nightly.<yyyymmdd>.<sha7>`, plus the bundle and the Linux x64 binary as an artifact.
-- **PR previews** (with the `preview` label) and **releases** via changesets: designed, not built.
+Workflows in `.github/workflows/`, each job with its own least-privilege `permissions` (workflow
+default `{}`), named steps, actions pinned to their major. Shared setup is the composite action
+`.github/actions/setup` (mise toolchain from `mise.toml`, cached pnpm store, `pnpm install`);
+anything longer than a line or two is a script in `scripts/ci/` (shellchecked in CI). `vp check`
+formats the YAML too.
 
-## 14. Open questions
+| Workflow      | Trigger                                  | Does                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`      | PRs, master                              | `pnpm check`, `actionlint`, `shellcheck`                                                                                                                                                                                                                                                                                                                                                           |
+| `nightly.yml` | master push                              | image `:nightly` + `:x.y.z-nightly.<date>.<sha7>`; bundle + linux-x64/arm64 binaries as an artifact; the `nightly` prerelease (tag moved to the commit, assets replaced) so binaries download without signing in                                                                                                                                                                                   |
+| `release.yml` | master push                              | changesets/action keeps a "release: version packages" PR (bump + `CHANGELOG.md`); once merged, `scripts/ci/tag-release.sh` tags `vX.Y.Z`, then the same run builds binaries (linux x64/arm64 cross-built, darwin-arm64 on a macOS runner so it is code-signed), the multi-arch image `:X.Y.Z` + `:latest`, and the GitHub Release with the changelog section and the bundle and binaries as assets |
+| `preview.yml` | PR events, only with the `preview` label | image `:pr-<n>`, bundle + linux-x64 binary + rendered manifests as an artifact, the sticky comment; teardown on close or label removal                                                                                                                                                                                                                                                             |
+
+**Versioning**: changesets with `@slack-mcp/server` and `@slack-mcp/slack` fixed together; the
+infra package is ignored. Run `pnpm changeset` per user-facing change. 0.0.0 never tags; the
+pending `first-release` changeset makes 0.1.0. The release is built in the workflow that tags it,
+because tags pushed with `GITHUB_TOKEN` trigger no workflows.
+
+**Previews**:
+
+- Manifests: `deploy/k8s/base` (one-replica `Recreate` Deployment, Service, PVC, config) and the
+  `deploy/k8s/preview` overlay, rendered per PR by `scripts/ci/render-preview.sh` into namespace
+  `slack-mcp-pr-<n>` with image `:pr-<n>`. Applying them is a TODO until hosting exists (Flux
+  overlay in the cluster repo).
+- Sticky comment: the Alchemy program `packages/infra/src/preview.run.ts` (Alchemy v2,
+  `@alchemy.run/github` `Comment`), stage `pr-<n>`, deployed with `alchemy deploy` and destroyed
+  with `alchemy destroy`. It shows the image tag, the artifact link, the run, and (later) the URL.
+- **Alchemy state**: Alchemy's local state (`packages/infra/.alchemy/`), carried between runs with
+  `actions/cache` (`alchemy-preview-pr-<n>-<run id>`, restored by prefix), deleted with
+  `gh cache delete` on teardown. A cache evicted after 7 idle days means the next run posts a new
+  comment (the old one stays). Move to a bucket state store (`alchemy/State` `BucketState`) when
+  hosting brings a bucket.
+- Teardown: `alchemy destroy`, delete the `pr-<n>` image version from GHCR
+  (`scripts/ci/delete-preview-image.sh`), TODO: remove the namespace through Flux.
+- Fork PRs get a read-only token, so previews work for branches of this repository only.
+
+## 14. Not yet done
+
+Cross-checked against the brief and every later round.
+
+- **Hosting**: DNS (Alchemy), ingress, TLS, the Flux overlay and applying preview manifests, the
+  preview URL in the sticky comment, deleting preview namespaces, the bucket state store for Alchemy.
+- **Hosted tokens**: refreshing rotating (`xoxe.`) tokens before expiry; deleting installations on
+  `tokens_revoked`/`app_uninstalled`; choosing the installation when a user signed in through
+  several apps (the most recent acts).
+- **Passthrough limits**: `maxSessions` per token is not enforced (only Effect's global session
+  cap); `maxSockets` is unused (one shared connection per app token is fixed).
+- **Rate limits**: `retryRateLimited` exists in the client but tool calls do not use it yet; a 429
+  reaches the model as `ratelimited`.
+- **Events**: the ported extension's `events/subscribe` (callbacks over MCP) is not enabled;
+  `subscriptions/listen` notifies but does not replay the inbox (clients read the resource or poll);
+  HTTP-transport apps have no app token, so their events fan out to the listed installation only.
+- **Parity with today's mcp.slack.com**: Slack Lists (read/create/update, records), emoji search,
+  channel members, a user's channels, reading reactions, message drafts, creating conversations.
+  Search is `search.messages`, not Slack's Real-time Search API (no public-only mode).
+- **Binaries**: no darwin-x64 or Windows builds; macOS binaries are ad-hoc signed, not notarized.
+- **Upstream**: the GET SSE and session-owner patches are written as candidate Effect PRs but not
+  filed.
+- **Verification**: everything ran against a local fake Slack (HTTP and Socket Mode) and the
+  workflows only passed `actionlint`; nothing has run against real Slack or on GitHub Actions yet.
+  Done and checked: config tags, attribution footer, mentions (both ways), webhooks (signing,
+  egress, delivery, claims), events (Socket Mode, HTTP, fan-out, dedupe, backfill), passthrough
+  and hosted auth, session binding, packaging (bundle, SEA, image), and both patches.
+
+## 15. Open questions
 
 1. **`app_id` from `auth.test` for user tokens.** The passthrough allow-list and app matching rely
    on it; without it, passthrough subscriptions are matched by their feed only.
