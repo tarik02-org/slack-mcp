@@ -4,6 +4,17 @@ import * as Effect from "effect/Effect";
 import * as Endpoint from "../endpoint.ts";
 import * as Schemas from "./schemas.ts";
 
+export const createEndpoint = Endpoint.make({
+  method: "conversations.create",
+  payload: Schemas.ConversationsCreateArguments,
+  success: Schemas.ConversationsCreateResponse,
+});
+
+/** `conversations.create`: Initiates a public or private channel-based conversation. */
+export const create = Effect.fn("Slack.Conversations.create")(function* (payload: Schemas.ConversationsCreateArguments) {
+  return yield* Endpoint.execute(createEndpoint, payload);
+});
+
 export const historyEndpoint = Endpoint.make({
   method: "conversations.history",
   payload: Schemas.ConversationsHistoryArguments,
@@ -26,6 +37,17 @@ export const info = Effect.fn("Slack.Conversations.info")(function* (payload: Sc
   return yield* Endpoint.execute(infoEndpoint, payload);
 });
 
+export const inviteEndpoint = Endpoint.make({
+  method: "conversations.invite",
+  payload: Schemas.ConversationsInviteArguments,
+  success: Schemas.ConversationsInviteResponse,
+});
+
+/** `conversations.invite`: Invites users to a channel. */
+export const invite = Effect.fn("Slack.Conversations.invite")(function* (payload: Schemas.ConversationsInviteArguments) {
+  return yield* Endpoint.execute(inviteEndpoint, payload);
+});
+
 export const listEndpoint = Endpoint.make({
   method: "conversations.list",
   payload: Schemas.ConversationsListArguments,
@@ -35,6 +57,28 @@ export const listEndpoint = Endpoint.make({
 /** `conversations.list`: List all channels in a Slack team. */
 export const list = Effect.fn("Slack.Conversations.list")(function* (payload: Schemas.ConversationsListArguments = {}) {
   return yield* Endpoint.execute(listEndpoint, payload);
+});
+
+export const membersEndpoint = Endpoint.make({
+  method: "conversations.members",
+  payload: Schemas.ConversationsMembersArguments,
+  success: Schemas.ConversationsMembersResponse,
+});
+
+/** `conversations.members`: Retrieve members of a conversation. */
+export const members = Effect.fn("Slack.Conversations.members")(function* (payload: Schemas.ConversationsMembersArguments) {
+  return yield* Endpoint.execute(membersEndpoint, payload);
+});
+
+export const openEndpoint = Endpoint.make({
+  method: "conversations.open",
+  payload: Schemas.ConversationsOpenArguments,
+  success: Schemas.ConversationsOpenResponse,
+});
+
+/** `conversations.open`: Opens or resumes a direct message or multi-person direct message. */
+export const open = Effect.fn("Slack.Conversations.open")(function* (payload: Schemas.ConversationsOpenArguments = {}) {
+  return yield* Endpoint.execute(openEndpoint, payload);
 });
 
 export const repliesEndpoint = Endpoint.make({

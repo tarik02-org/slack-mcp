@@ -69,7 +69,12 @@ export const schemas = (source: string, components: ReadonlyMap<string, Node>) =
 };
 
 /** `chat.postMessage` → family `chat`; `apps.connections.open` → `apps-connections`. */
-export const familyOf = (method: string) => method.split(".").slice(0, -1).join("-");
+export const familyOf = (method: string) =>
+  method
+    .split(".")
+    .slice(0, -1)
+    .map((segment) => segment.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase())
+    .join("-");
 const operationOf = (method: string) => method.split(".").at(-1) ?? method;
 
 export interface Operation {

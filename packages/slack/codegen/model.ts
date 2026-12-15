@@ -317,7 +317,8 @@ export const build = (sources: Sources, options: Options): Model => {
     if (node.kind === "json") {
       return node;
     }
-    let unique = name;
+    // `Schema` is the generated module's own import; a type of that name gets a suffix.
+    let unique = name === "Schema" ? "SchemaDefinition" : name;
     for (let suffix = 2; components.has(unique); suffix++) {
       unique = `${name}${suffix}`;
     }

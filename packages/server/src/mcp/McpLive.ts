@@ -6,7 +6,9 @@ import { PrincipalMiddleware } from "../http/PrincipalMiddleware.ts";
 import { SubscriptionsLive } from "../subscriptions/SubscriptionsLive.ts";
 import { SubscriptionEvent, SubscriptionResource } from "./SubscriptionEvents.ts";
 import { CanvasTools, CanvasToolsLive } from "./tools/canvases.ts";
+import { ConversationTools, ConversationToolsLive } from "./tools/conversations.ts";
 import { FileTools, FileToolsLive } from "./tools/files.ts";
+import { ListTools, ListToolsLive } from "./tools/lists.ts";
 import { MessagingTools, MessagingToolsLive } from "./tools/messaging.ts";
 import { ReadingTools, ReadingToolsLive } from "./tools/reading.ts";
 import { SearchTools, SearchToolsLive } from "./tools/search.ts";
@@ -19,6 +21,8 @@ const Registrations = Layer.mergeAll(
   McpServer.toolkit(SearchTools).pipe(Layer.provide(SearchToolsLive)),
   McpServer.toolkit(CanvasTools).pipe(Layer.provide(CanvasToolsLive)),
   McpServer.toolkit(FileTools).pipe(Layer.provide(FileToolsLive)),
+  McpServer.toolkit(ListTools).pipe(Layer.provide(ListToolsLive)),
+  McpServer.toolkit(ConversationTools).pipe(Layer.provide(ConversationToolsLive)),
   McpServer.toolkit(SubscriptionTools).pipe(Layer.provide(SubscriptionToolsLive)),
   McpServer.toolkit(WebhookTools).pipe(Layer.provide(WebhookToolsLive)),
   SubscriptionResource,

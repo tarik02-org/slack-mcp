@@ -15,6 +15,17 @@ export const add = Effect.fn("Slack.Reactions.add")(function* (payload: Schemas.
   return yield* Endpoint.execute(addEndpoint, payload);
 });
 
+export const getEndpoint = Endpoint.make({
+  method: "reactions.get",
+  payload: Schemas.ReactionsGetArguments,
+  success: Schemas.ReactionsGetResponse,
+});
+
+/** `reactions.get`: Gets reactions for an item. */
+export const get = Effect.fn("Slack.Reactions.get")(function* (payload: Schemas.ReactionsGetArguments = {}) {
+  return yield* Endpoint.execute(getEndpoint, payload);
+});
+
 export const removeEndpoint = Endpoint.make({
   method: "reactions.remove",
   payload: Schemas.ReactionsRemoveArguments,

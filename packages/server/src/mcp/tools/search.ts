@@ -1,6 +1,7 @@
 /** Search: messages and files through Slack search, channels and people through cached lists. */
 import * as Conversations from "@slack-mcp/slack/web/conversations";
 import { SearchFilesResponse, SearchMessagesResponse } from "@slack-mcp/slack/web/schemas";
+import * as Emoji from "@slack-mcp/slack/web/emoji";
 import * as Search from "@slack-mcp/slack/web/search";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
@@ -9,6 +10,7 @@ import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
 import { MemberDirectory } from "../../mentions/MemberDirectory.ts";
+import { isPublicChannel } from "../../search/visibility.ts";
 import { asJson } from "./common.ts";
 import { ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
@@ -28,9 +30,19 @@ const FindParams = Schema.Struct({
 });
 
 export const SearchMessages = Tool.make("search_messages", {
-  description: "Search messages you can see (needs search:read). Results are Slack's matches with permalinks.",
-  parameters: SearchParams,
-  success: Schema.Struct({ messages: Schema.Json }),
+  description:
+    "Search messages (needs search:read). Public channels only by default, like Slack's own search_public; set include_private for private channels, DMs, and group DMs too. Private results are filtered out of each page, so a page can hold fewer than `count` matches. Results are Slack's matches with permalinks.",
+  parameters: Schema.Struct({
+    ...SearchParams.fields,
+    include_private: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: "Also private channels, DMs, and group DMs (default false)." }),
+    ),
+  }),
+  success: Schema.Struct({
+    messages: Schema.Json,
+    /** Matches of this page left out because they were not public. */
+    filtered_out: Schema.Finite,
+  }),
   failure: ToolFailure,
   dependencies,
 }).annotate(Tool.Readonly, true);
@@ -78,7 +90,24 @@ export const SearchUsers = Tool.make("search_users", {
   dependencies,
 }).annotate(Tool.Readonly, true);
 
-export const SearchTools = Toolkit.make(SearchMessages, SearchFiles, SearchChannels, SearchUsers);
+const EmojiMatch = Schema.Struct({
+  name: Schema.String,
+  /** The image, for custom emoji. */
+  url: Schema.NullOr(Schema.String),
+  /** The emoji this one aliases, if it is an alias. */
+  alias_of: Schema.NullOr(Schema.String),
+});
+
+export const SearchEmojis = Tool.make("search_emojis", {
+  description:
+    "Find the workspace's custom emoji by name (use the name in reactions or as :name:). Standard Unicode emoji are not listed by Slack's API; use their usual names, e.g. thumbsup.",
+  parameters: FindParams,
+  success: Schema.Struct({ emojis: Schema.Array(EmojiMatch) }),
+  failure: ToolFailure,
+  dependencies,
+}).annotate(Tool.Readonly, true);
+
+export const SearchTools = Toolkit.make(SearchMessages, SearchFiles, SearchChannels, SearchUsers, SearchEmojis);
 
 const messagesJson = asJson(SearchMessagesResponse);
 const filesJson = asJson(SearchFilesResponse);
@@ -91,6 +120,20 @@ export const SearchToolsLive = SearchTools.toLayer(
     const members = yield* MemberDirectory;
 
     return SearchTools.of({
+      search_emojis: Effect.fn("Tools.search_emojis")(function* (params) {
+        const answer = yield* slack.run(yield* CurrentPrincipal, Emoji.list());
+        const needle = params.query.toLowerCase().replaceAll(":", "");
+        const emojis = Object.entries(answer.emoji)
+          .filter(([name]) => name.includes(needle))
+          .slice(0, params.limit ?? 50)
+          .map(([name, value]) => ({
+            name,
+            url: value.startsWith("alias:") ? null : value,
+            alias_of: value.startsWith("alias:") ? value.slice("alias:".length) : null,
+          }));
+        return { emojis };
+      }),
+
       search_messages: Effect.fn("Tools.search_messages")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
@@ -101,7 +144,13 @@ export const SearchToolsLive = SearchTools.toLayer(
             ...(params.sort === undefined ? {} : { sort: params.sort }),
           }),
         );
-        return { messages: (yield* messagesJson(answer)).messages ?? null };
+        const matches = answer.messages?.matches ?? [];
+        const kept =
+          params.include_private === true ? matches : matches.filter((match) => isPublicChannel(match.channel));
+        const json = yield* messagesJson(
+          answer.messages === undefined ? answer : { ...answer, messages: { ...answer.messages, matches: kept } },
+        );
+        return { messages: json.messages ?? null, filtered_out: matches.length - kept.length };
       }),
 
       search_files: Effect.fn("Tools.search_files")(function* (params) {

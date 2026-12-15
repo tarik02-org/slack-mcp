@@ -6,19 +6,41 @@ route or type with a TODO, unmarked is designed only.
 
 ## 1. Requirements
 
-### Parity with mcp.slack.com **[done]**
+### Parity with mcp.slack.com **[done, except drafts]**
 
-| Area      | Tools                                                                | Slack methods                                                                        |
-| --------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Search    | `search_messages`, `search_files`, `search_channels`, `search_users` | `search.messages`, `search.files`, `conversations.list`\*, `users.list`\*            |
-| Read      | `read_channel`, `read_thread`, `read_user`                           | `conversations.history`, `conversations.replies`, `users.info`, `users.profile.get`  |
-| Write     | `send_message`, `schedule_message`, `edit_message`, `delete_message` | `chat.postMessage`, `chat.scheduleMessage`, `chat.update`, `chat.delete`             |
-| Reactions | `add_reaction`, `remove_reaction`                                    | `reactions.add`, `reactions.remove`                                                  |
-| Canvases  | `read_canvas`, `create_canvas`, `edit_canvas`                        | `canvases.getContent`, `canvases.create`, `canvases.edit`                            |
-| Files     | `upload_file`, `read_file`                                           | `files.getUploadURLExternal` + upload + `files.completeUploadExternal`, `files.info` |
+Checked against the tool list mcp.slack.com serves with its widest scopes (27 tools; it trims the
+list to the token's scopes). Our names drop the `slack_` prefix.
 
-\* No search API exists for channels and users: `search_channels` pages `conversations.list` (up to
-10 pages) and matches name, topic and purpose; `search_users` matches the cached member directory.
+| Area      | Tools                                                                                                     | Slack methods                                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search    | `search_messages`, `search_files`, `search_channels`, `search_users`, `search_emojis`                     | `search.messages`, `search.files`, `conversations.list`\*, `users.list`\*, `emoji.list`\*                                                             |
+| Read      | `read_channel`, `read_thread`, `read_user`, `list_channel_members`, `list_user_channels`, `get_reactions` | `conversations.history`, `conversations.replies`, `users.info` + `users.profile.get`, `conversations.members`, `users.conversations`, `reactions.get` |
+| Write     | `send_message`, `schedule_message`, `edit_message`, `delete_message`, `create_conversation`               | `chat.postMessage`, `chat.scheduleMessage`, `chat.update`, `chat.delete`, `conversations.create` + `invite` / `conversations.open`                    |
+| Reactions | `add_reaction`, `remove_reaction`                                                                         | `reactions.add`, `reactions.remove`                                                                                                                   |
+| Canvases  | `read_canvas`, `create_canvas`, `edit_canvas`                                                             | `canvases.getContent`, `canvases.create`, `canvases.edit`                                                                                             |
+| Files     | `upload_file`, `read_file`                                                                                | `files.getUploadURLExternal` + upload + `files.completeUploadExternal`, `files.info`                                                                  |
+| Lists     | `read_list`, `create_list`, `update_list`, `add_list_record`, `update_list_record`                        | `files.info` + `slackLists.items.list`, `slackLists.create`, `slackLists.update`, `slackLists.items.create`, `slackLists.items.update`                |
+
+\* No search API exists for channels, users and emoji: `search_channels` pages `conversations.list`
+(up to 10 pages) and matches name, topic and purpose; `search_users` matches the cached member
+directory; `search_emojis` filters `emoji.list`, which lists custom emoji only (Unicode emoji go by
+their usual names).
+
+Mapping notes:
+
+- Official `slack_search_public` / `slack_search_public_and_private` are one tool here:
+  `search_messages` returns public channels only unless `include_private: true`. Slack's server uses
+  the Real-time Search API, which scopes results natively (and offers semantic search on Business+);
+  we use `search.messages` (keyword search over everything the token sees) and drop matches whose
+  channel is private, a DM or a group DM (`search/visibility.ts`, tested). A filtered page can hold
+  fewer than `count` matches; `filtered_out` says how many were dropped.
+- Official `slack_get_file_upload_url` + `slack_complete_file_upload` are one `upload_file`.
+- `slack_create_conversation`: a `name` creates a channel (optionally private, inviting `users`);
+  only `users` opens a DM or group DM.
+- **Drafts (`slack_send_message_draft`) are not supported**: Slack has no public API for drafts. The
+  only known route, the undocumented `drafts.create`, needs a browser session (`xoxc` token with the
+  `d` cookie), which this server neither has nor should hold.
+- Ours only: `edit_message`, `delete_message`, `remove_reaction`, subscriptions, webhooks.
 
 A reply is `send_message` with `thread_ts`. Tool names use `snake_case` (some clients reject dots).
 Read tools return messages as Slack sends them plus a `mentions` map (`U…` → display name).
@@ -376,9 +398,8 @@ Cross-checked against the brief and every later round.
 - **Events**: the ported extension's `events/subscribe` (callbacks over MCP) is not enabled;
   `subscriptions/listen` notifies but does not replay the inbox (clients read the resource or poll);
   HTTP-transport apps have no app token, so their events fan out to the listed installation only.
-- **Parity with today's mcp.slack.com**: Slack Lists (read/create/update, records), emoji search,
-  channel members, a user's channels, reading reactions, message drafts, creating conversations.
-  Search is `search.messages`, not Slack's Real-time Search API (no public-only mode).
+- **Parity**: message drafts (no public API; section 1). Search is `search.messages` filtered for the
+  public-only mode, not the Real-time Search API, so no semantic search.
 - **Binaries**: no darwin-x64 or Windows builds; macOS binaries are ad-hoc signed, not notarized.
 - **Upstream**: the GET SSE and session-owner patches are written as candidate Effect PRs but not
   filed.
