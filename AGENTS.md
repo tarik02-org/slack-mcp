@@ -16,7 +16,7 @@ event subscriptions and webhooks. Design: [`docs/design.md`](docs/design.md).
 - Packaging: `pnpm --filter @slack-mcp/server run pack` (one bundled `dist/server.mjs`), `run pack:exe` (single binary in `build/`).
 - Releases: add a changeset (`pnpm changeset`) for user-facing changes; CI scripts live in `scripts/ci/`, the
   preview comment in `packages/infra` (Alchemy). Workflows must pass `actionlint` and `shellcheck`.
-- Toolchain: `mise install` (Node 26, pnpm 12, actionlint, kustomize, shellcheck).
+- Toolchain: `mise install` (Node 26, pnpm 12, actionlint, shellcheck).
 
 ## House rules
 

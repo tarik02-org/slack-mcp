@@ -3,7 +3,6 @@
 node = "26.13.1"
 pnpm = "12.16.1"
 
-# CI tooling: workflow and script linting, preview manifests.
+# CI tooling: workflow and script linting.
 actionlint = "1.7.12"
-kustomize = "5.8.3"
 shellcheck = "0.12.0"

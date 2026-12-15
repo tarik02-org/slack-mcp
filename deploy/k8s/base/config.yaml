@@ -1,8 +1,0 @@
-# Passthrough only until hosting lands; hosted mode needs apps, authSecret and the cluster's Secret.
-server:
-  publicUrl: http://localhost:8080
-  host: 0.0.0.0
-  port: 8080
-  database: /data/slack-mcp.sqlite
-  encryptionKey: !env? SLACK_MCP_ENCRYPTION_KEY
-  authSecret: !env? SLACK_MCP_AUTH_SECRET

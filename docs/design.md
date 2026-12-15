@@ -340,7 +340,7 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
   `dist/server.mjs` (~6.7 MB; Better Auth's lazily loaded dialects are inlined) that runs with
   `node`; `pack:exe` wraps it into a Node SEA single binary (`build/server`, Linux x64 in CI).
 - **Image** **[done]**: the Dockerfile builds the bundle and ships only `server.mjs` on `node:26.13.1-slim`, pinned by digest like the Dockerfile frontend.
-- One replica (SQLite), one pod via Flux: `Deployment` (`Recreate`), PVC for `/data`, `ConfigMap`
+- Planned (no manifests in this repo yet): one replica (SQLite), one pod via Flux: `Deployment` (`Recreate`), PVC for `/data`, `ConfigMap`
   with `config.yaml`, `Secret`s as files (`!file`) and env (`!env`), `GET /healthz` probes. Hosting
   (DNS, ingress, TLS, Alchemy) comes later.
 
@@ -357,7 +357,7 @@ formats the YAML too.
 | `ci.yml`      | PRs, master                              | `pnpm check`, `actionlint`, `shellcheck`                                                                                                                                                                                                                                                                                                                                                           |
 | `nightly.yml` | master push                              | image `:nightly` + `:x.y.z-nightly.<date>.<sha7>`; bundle + linux-x64/arm64 binaries as an artifact; the `nightly` prerelease (tag moved to the commit, assets replaced) so binaries download without signing in                                                                                                                                                                                   |
 | `release.yml` | master push                              | changesets/action keeps a "release: version packages" PR (bump + `CHANGELOG.md`); once merged, `scripts/ci/tag-release.sh` tags `vX.Y.Z`, then the same run builds binaries (linux x64/arm64 cross-built, darwin-arm64 on a macOS runner so it is code-signed), the multi-arch image `:X.Y.Z` + `:latest`, and the GitHub Release with the changelog section and the bundle and binaries as assets |
-| `preview.yml` | PR events, only with the `preview` label | image `:pr-<n>`, bundle + linux-x64 binary + rendered manifests as an artifact, the sticky comment; teardown on close or label removal                                                                                                                                                                                                                                                             |
+| `preview.yml` | PR events, only with the `preview` label | image `:pr-<n>`, bundle + linux-x64 binary as an artifact, the sticky comment; teardown on close or label removal                                                                                                                                                                                                                                                                                  |
 
 **Versioning**: changesets with `@slack-mcp/server` and `@slack-mcp/slack` fixed together; the
 infra package is ignored. Run `pnpm changeset` per user-facing change. 0.0.0 never tags; the
@@ -366,10 +366,8 @@ because tags pushed with `GITHUB_TOKEN` trigger no workflows.
 
 **Previews**:
 
-- Manifests: `deploy/k8s/base` (one-replica `Recreate` Deployment, Service, PVC, config) and the
-  `deploy/k8s/preview` overlay, rendered per PR by `scripts/ci/render-preview.sh` into namespace
-  `slack-mcp-pr-<n>` with image `:pr-<n>`. Applying them is a TODO until hosting exists (Flux
-  overlay in the cluster repo).
+- Deployment: none yet; the image and binaries are built, and running the preview waits for
+  hosting (TODO in the workflow).
 - Sticky comment: the Alchemy program `packages/infra/src/preview.run.ts` (Alchemy v2,
   `@alchemy.run/github` `Comment`), stage `pr-<n>`, deployed with `alchemy deploy` and destroyed
   with `alchemy destroy`. It shows the image tag, the artifact link, the run, and (later) the URL.
@@ -379,15 +377,15 @@ because tags pushed with `GITHUB_TOKEN` trigger no workflows.
   comment (the old one stays). Move to a bucket state store (`alchemy/State` `BucketState`) when
   hosting brings a bucket.
 - Teardown: `alchemy destroy`, delete the `pr-<n>` image version from GHCR
-  (`scripts/ci/delete-preview-image.sh`), TODO: remove the namespace through Flux.
+  (`scripts/ci/delete-preview-image.sh`); deleting the running preview waits for hosting.
 - Fork PRs get a read-only token, so previews work for branches of this repository only.
 
 ## 14. Not yet done
 
 Cross-checked against the brief and every later round.
 
-- **Hosting**: DNS (Alchemy), ingress, TLS, the Flux overlay and applying preview manifests, the
-  preview URL in the sticky comment, deleting preview namespaces, the bucket state store for Alchemy.
+- **Hosting**: DNS (Alchemy), ingress, TLS, deployment manifests and running previews, the
+  preview URL in the sticky comment, the bucket state store for Alchemy.
 - **Hosted tokens**: refreshing rotating (`xoxe.`) tokens before expiry; deleting installations on
   `tokens_revoked`/`app_uninstalled`; choosing the installation when a user signed in through
   several apps (the most recent acts).

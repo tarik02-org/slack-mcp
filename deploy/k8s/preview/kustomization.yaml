@@ -1,9 +1,0 @@
-# Rendered per PR by scripts/ci/render-preview.sh, which sets the namespace and the image tag.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-namespace: slack-mcp-pr-PR_NUMBER
-resources:
-  - namespace.yaml
-  - ../base
-labels:
-  - pairs: { slack-mcp/preview: "PR_NUMBER" }
