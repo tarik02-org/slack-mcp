@@ -6,6 +6,7 @@ export class WebhookRejected extends Schema.TaggedError<WebhookRejected, { reado
   {
     message: Schema.String,
     reason: Schema.Literals(["InvalidUrl", "InsecureScheme", "BlockedAddress", "Unreachable", "TooManyWebhooks"]),
+    cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
 

@@ -122,7 +122,13 @@ export const MessagingToolsLive = MessagingTools.toLayer(
     }) {
       const principal = yield* CurrentPrincipal;
       const directory = Effect.flatMap(slack.userToken(principal), members.forToken).pipe(
-        Effect.catchTag("ToolFailure", () => Effect.succeed({ handles: new Map(), members: [] })),
+        // Without the directory, @handles stay text; the message still goes out.
+        Effect.catchTag("ToolFailure", (error) =>
+          Effect.logWarning("member directory unavailable; @handles left as text").pipe(
+            Effect.annotateLogs({ code: error.code }),
+            Effect.as({ handles: new Map(), members: [] }),
+          ),
+        ),
       );
       const composed = yield* compose(config, principal, directory, { text: message.text, blocks: message.blocks });
       return { principal, composed };

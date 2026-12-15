@@ -38,8 +38,8 @@ const failure =
           ? error.reason.response.status
           : undefined;
       return status === undefined
-        ? new GitHubError({ message: `GitHub: ${operation} failed` })
-        : new GitHubError({ message: `GitHub: ${operation} failed (${status})`, status });
+        ? new GitHubError({ message: `GitHub: ${operation} failed`, cause: error })
+        : new GitHubError({ message: `GitHub: ${operation} failed (${status})`, status, cause: error });
     });
 
 /** `Option.none()` when GitHub answers 404. */

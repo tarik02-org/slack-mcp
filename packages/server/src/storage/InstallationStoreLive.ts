@@ -3,10 +3,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { StorageError } from "./error.ts";
+import { failing } from "./failing.ts";
 import { InstallationStore } from "./InstallationStore.ts";
 import type { Installation, OAuthState } from "./InstallationStore.ts";
 
@@ -27,16 +26,6 @@ const StateRow = Schema.Struct({
   continuation: Schema.NullOr(Schema.String),
   expiresAt: Schema.Finite,
 });
-
-const failing =
-  (operation: string) =>
-  <A, R>(effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>) =>
-    effect.pipe(
-      Effect.catchTags({
-        SqlError: () => Effect.fail(new StorageError({ message: `storage failed: ${operation}`, operation })),
-        SchemaError: () => Effect.fail(new StorageError({ message: `unreadable row: ${operation}`, operation })),
-      }),
-    );
 
 export const makeInstallationStore = Effect.fn("makeInstallationStore")(function* () {
   const sql = yield* SqlClient.SqlClient;

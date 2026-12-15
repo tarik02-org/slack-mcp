@@ -7,7 +7,7 @@ import type { Principal } from "../../auth/principal.ts";
 import type { AppConfig } from "../../config/schema.ts";
 import type { Directory } from "../../mentions/MemberDirectory.ts";
 import { rewriteMentions } from "../../mentions/rewrite.ts";
-import { ToolFailure } from "./failure.ts";
+import { failWithLog, ToolFailure } from "./failure.ts";
 
 export const Blocks = Schema.Array(Schema.JsonObject);
 
@@ -56,8 +56,9 @@ export const asJson = <S extends Schema.Codec<unknown, Schema.Json>>(schema: S) 
   const encode = Schema.encodeEffect(schema);
   return (value: S["Type"]) =>
     encode(value).pipe(
-      Effect.catchTag("SchemaError", () =>
-        Effect.fail(new ToolFailure({ message: "Slack answered in an unexpected shape", code: "unexpected_response" })),
+      Effect.catchTag(
+        "SchemaError",
+        failWithLog(new ToolFailure({ message: "Slack answered in an unexpected shape", code: "unexpected_response" })),
       ),
     );
 };

@@ -13,11 +13,27 @@ import type { SlackAccount } from "./HostedAuth.ts";
 const Redirect = Schema.Struct({ url: Schema.String });
 const decodeRedirect = Schema.decodeUnknownOption(Redirect);
 
-/** Runs a Better Auth promise; its failures are logged here and reach callers as one tag. */
+/**
+ * Better Auth's error reduced to its name, message and stack: an `APIError` also carries response
+ * headers, which can hold the session's `Set-Cookie`.
+ */
+const sanitized = (error: unknown) => {
+  if (!(error instanceof Error)) {
+    return new Error("Better Auth threw a non-error value");
+  }
+  const safe = new Error(`${error.name}: ${error.message}`);
+  if (error.stack !== undefined) {
+    safe.stack = error.stack;
+  }
+  return safe;
+};
+
+/** Runs a Better Auth promise; its failures reach callers as one tag, with the sanitized error as cause. */
 const call = <A>(operation: string, run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
-    catch: () => new HostedAuthFailed({ message: `sign-in failed: ${operation}`, operation }),
+    catch: (error) =>
+      new HostedAuthFailed({ message: `sign-in failed: ${operation}`, operation, cause: sanitized(error) }),
   });
 
 const disabled = new HostedAuthFailed({ message: "hosted sign-in is not configured", operation: "disabled" });

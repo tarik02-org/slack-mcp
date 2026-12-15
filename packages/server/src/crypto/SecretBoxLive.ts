@@ -28,8 +28,8 @@ export const makeSecretBox = Effect.fn("makeSecretBox")(function* () {
     keyBytes === undefined
       ? undefined
       : yield* Aead.key(Aead.aes256Gcm, keyBytes.success).pipe(
-          Effect.catchTag("CryptoError", () =>
-            Effect.fail(new EncryptionUnavailable({ message: "server.encryptionKey is not a usable AES key" })),
+          Effect.catchTag("CryptoError", (cause) =>
+            Effect.fail(new EncryptionUnavailable({ message: "server.encryptionKey is not a usable AES key", cause })),
           ),
         );
   const missing = new EncryptionUnavailable({ message: "set server.encryptionKey to store secrets" });
@@ -63,7 +63,11 @@ export const makeSecretBox = Effect.fn("makeSecretBox")(function* () {
     }
     const plain = yield* aead
       .decrypt(key, cipher.success, { nonce: nonce.success, aad: utf8.encode(context) })
-      .pipe(Effect.catchTag("CryptoError", () => Effect.fail(unreadable)));
+      .pipe(
+        Effect.catchTag("CryptoError", (cause) =>
+          Effect.fail(new SecretUnreadable({ message: unreadable.message, cause })),
+        ),
+      );
     return Redacted.make(text.decode(plain));
   });
 

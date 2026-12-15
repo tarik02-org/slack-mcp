@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 export class GitHubError extends Schema.TaggedError<GitHubError, { readonly brand: unique symbol }>()("GitHubError", {
   message: Schema.String,
   status: Schema.optionalKey(Schema.Finite),
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 export const Asset = Schema.Struct({ id: Schema.Finite, name: Schema.String });

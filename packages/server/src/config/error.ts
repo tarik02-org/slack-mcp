@@ -14,13 +14,14 @@ export class SecretUnavailable extends Schema.TaggedError<SecretUnavailable, { r
     reason: Schema.Literals(["EnvMissing", "FileUnreadable"]),
     /** The variable name or file path; never the value. */
     source: Schema.String,
+    cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}
 
 /** The configuration does not match its schema. */
 export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid, { readonly brand: unique symbol }>()(
   "ConfigInvalid",
-  { message: Schema.String, path: Schema.String },
+  { message: Schema.String, path: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 export type ConfigError = ConfigSyntaxError | SecretUnavailable | ConfigInvalid;

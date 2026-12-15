@@ -11,7 +11,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
-import { invalid, ToolFailure } from "./failure.ts";
+import { failWithLog, invalid, ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
 const dependencies = [CurrentPrincipal];
@@ -85,9 +85,20 @@ export const FileToolsLive = FileTools.toLayer(
         // The upload URL is Slack's own (files.slack.com) and already authorizes the upload.
         const uploaded = yield* http
           .execute(HttpClientRequest.post(target.upload_url).pipe(HttpClientRequest.bodyUint8Array(bytes.success)))
-          .pipe(Effect.catchTag("HttpClientError", () => Effect.fail(unreachable)));
+          .pipe(
+            // The upload URL is itself the credential, so the log gets the failure's kind, not the request.
+            Effect.catchTag("HttpClientError", (error) =>
+              Effect.logWarning("file upload failed").pipe(
+                Effect.annotateLogs({ reason: error.reason._tag }),
+                Effect.andThen(Effect.fail(unreachable)),
+              ),
+            ),
+          );
         if (uploaded.status < 200 || uploaded.status >= 300) {
-          return yield* unreachable;
+          return yield* Effect.logWarning("file upload refused").pipe(
+            Effect.annotateLogs({ status: uploaded.status }),
+            Effect.andThen(Effect.fail(unreachable)),
+          );
         }
         yield* slack.run(
           principal,
@@ -118,11 +129,14 @@ export const FileToolsLive = FileTools.toLayer(
           .execute(
             HttpClientRequest.get(readable.value.url_private_download).pipe(HttpClientRequest.bearerToken(token)),
           )
-          .pipe(Effect.catchTag("HttpClientError", () => Effect.fail(unreachable)));
+          .pipe(Effect.catchTag("HttpClientError", failWithLog(unreachable)));
         if (downloaded.status !== 200) {
-          return yield* unreachable;
+          return yield* Effect.logWarning("file download refused").pipe(
+            Effect.annotateLogs({ status: downloaded.status }),
+            Effect.andThen(Effect.fail(unreachable)),
+          );
         }
-        const content = yield* downloaded.text.pipe(Effect.catchTag("HttpClientError", () => Effect.fail(unreachable)));
+        const content = yield* downloaded.text.pipe(Effect.catchTag("HttpClientError", failWithLog(unreachable)));
         return { file: info.file, content: content.slice(0, maxReadBytes) };
       }),
     });

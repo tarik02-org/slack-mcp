@@ -1,4 +1,5 @@
 /** Delivers queued webhook events: signs, posts through the egress client, records the attempt. */
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -64,17 +65,23 @@ export const DeliveryWorkerLive = Layer.effectDiscard(
       }
       const { webhook, sealedSecret } = stored.value;
       const started = yield* Clock.currentTimeMillis;
+      /** The attempt's outcome after a failure, logged with its cause; the target's trouble is a warning, ours an error. */
+      const failed = (error: Cause.YieldableError, outcome: Outcome, ours = false) =>
+        (ours ? Effect.logError : Effect.logWarning)("webhook delivery attempt failed", Cause.fail(error)).pipe(
+          Effect.annotateLogs({ webhook: webhook.id, delivery: due.delivery.id }),
+          Effect.as(outcome),
+        );
       const outcome: Outcome = yield* box.open(sealedSecret, secretContext(webhook.id)).pipe(
         Effect.flatMap((secret) => signedHeaders(webhook, secret, due, Math.floor(started / 1000))),
         Effect.flatMap((headers) => egress.post(webhook.url, headers, due.payload)),
         Effect.map(outcomeOfStatus),
         Effect.catchTags({
-          EgressUnreachable: () => Effect.succeed<Outcome>({ _tag: "Unreachable" }),
-          EgressBlocked: () => Effect.succeed<Outcome>({ _tag: "Blocked" }),
+          EgressUnreachable: (error) => failed(error, { _tag: "Unreachable" }),
+          EgressBlocked: (error) => failed(error, { _tag: "Blocked" }),
           // A secret this server cannot open will not open on a retry either.
-          SecretUnreadable: () => Effect.succeed<Outcome>({ _tag: "Blocked" }),
-          EncryptionUnavailable: () => Effect.succeed<Outcome>({ _tag: "Blocked" }),
-          SecretMalformed: () => Effect.succeed<Outcome>({ _tag: "Blocked" }),
+          SecretUnreadable: (error) => failed(error, { _tag: "Blocked" }, true),
+          EncryptionUnavailable: (error) => failed(error, { _tag: "Blocked" }, true),
+          SecretMalformed: (error) => failed(error, { _tag: "Blocked" }, true),
         }),
       );
       const now = yield* Clock.currentTimeMillis;
@@ -107,7 +114,7 @@ export const DeliveryWorkerLive = Layer.effectDiscard(
       yield* Effect.forEach(due, attempt, { concurrency: 4, discard: true });
     }).pipe(
       Effect.catchTag("StorageError", (error) =>
-        Effect.logError("webhook delivery failed to read its queue").pipe(
+        Effect.logError("webhook delivery failed to read its queue", Cause.fail(error)).pipe(
           Effect.annotateLogs({ operation: error.operation }),
         ),
       ),

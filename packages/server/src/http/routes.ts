@@ -1,4 +1,5 @@
 /** HTTP routes besides MCP and hosted sign-in: health, webhook secret claims, and the Events API. */
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -28,7 +29,10 @@ const claimSecret = Effect.gen(function* () {
   Effect.catchTags({
     SchemaError: () => Effect.succeed(HttpServerResponse.text("missing claim\n", { status: 400 })),
     ClaimInvalid: (error) => Effect.succeed(HttpServerResponse.text(`${error.message}\n`, { status: 410 })),
-    StorageError: () => Effect.succeed(HttpServerResponse.text("try again later\n", { status: 503 })),
+    StorageError: (error) =>
+      Effect.logError("could not claim a webhook secret", Cause.fail(error)).pipe(
+        Effect.as(HttpServerResponse.text("try again later\n", { status: 503 })),
+      ),
   }),
 );
 
@@ -62,6 +66,8 @@ const slackEvents = Effect.gen(function* () {
     Math.floor((yield* Clock.currentTimeMillis) / 1000),
   );
   if (!verified) {
+    // Usually a wrong signing secret in the configuration, or a request that is not Slack's.
+    yield* Effect.logWarning("Slack event request failed signature verification").pipe(Effect.annotateLogs({ appId }));
     return HttpServerResponse.empty({ status: 401 });
   }
   const payload = decodeBody(body);
@@ -77,7 +83,10 @@ const slackEvents = Effect.gen(function* () {
 }).pipe(
   Effect.catchTags({
     SchemaError: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
-    HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
+    HttpServerError: (error) =>
+      Effect.logWarning("could not read a Slack event request", Cause.fail(error)).pipe(
+        Effect.as(HttpServerResponse.empty({ status: 400 })),
+      ),
   }),
 );
 

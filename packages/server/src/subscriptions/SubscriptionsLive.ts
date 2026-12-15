@@ -1,4 +1,5 @@
 import * as McpServer from "effect/ai/McpServer";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -79,7 +80,11 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   const publishWebhook = (webhookId: string, event: Parameters<typeof webhooks.publish>[1]) =>
     webhooks
       .publish(webhookId, event)
-      .pipe(Effect.catchTag("StorageError", () => Effect.logWarning("could not queue a webhook delivery")));
+      .pipe(
+        Effect.catchTag("StorageError", (error) =>
+          Effect.logWarning("could not queue a webhook delivery", Cause.fail(error)),
+        ),
+      );
 
   /** Ends subscriptions: their resources say why, streams complete, webhooks get `subscription.ended`. */
   const end = Effect.fn("Subscriptions.end")(function* (records: ReadonlyArray<SubscriptionRecord>, reason: EndReason) {
@@ -168,12 +173,14 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
       Stream.runForEach((callback) =>
         dispatch(feedKey, callback).pipe(
           Effect.catchTag("StorageError", (error) =>
-            Effect.logError("an event could not be routed").pipe(Effect.annotateLogs({ operation: error.operation })),
+            Effect.logError("an event could not be routed", Cause.fail(error)).pipe(
+              Effect.annotateLogs({ operation: error.operation }),
+            ),
           ),
         ),
       ),
       Effect.catchTag("EventFeedFailed", (error) =>
-        Effect.logWarning(`event feed ended: ${error.message}`).pipe(
+        Effect.logWarning(`event feed ended: ${error.message}`, Cause.fail(error)).pipe(
           Effect.annotateLogs({ reason: error.reason }),
           Effect.andThen(
             Effect.forEach(
@@ -182,7 +189,9 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
             ),
           ),
           Effect.flatMap((found) => end(found.flatMap(Option.toArray), "FeedFailed")),
-          Effect.catchTag("StorageError", () => Effect.logError("could not end the subscriptions of a failed feed")),
+          Effect.catchTag("StorageError", (cause) =>
+            Effect.logError("could not end the subscriptions of a failed feed", Cause.fail(cause)),
+          ),
         ),
       ),
     );
@@ -374,7 +383,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
       { discard: true },
     );
     yield* store.prune(now - Duration.toMillis(inboxRetention));
-  }).pipe(Effect.catchTag("StorageError", () => Effect.logError("subscription sweep failed")));
+  }).pipe(Effect.catchTag("StorageError", (error) => Effect.logError("subscription sweep failed", Cause.fail(error))));
 
   // A restart loses every client token, so passthrough subscriptions cannot be fed any more.
   const orphaned = yield* store

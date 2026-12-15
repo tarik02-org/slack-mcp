@@ -14,7 +14,11 @@ export type EventFeed =
 /** The feed ended for good: Slack refused the app token, or the transport cannot recover. */
 export class EventFeedFailed extends Schema.TaggedError<EventFeedFailed, { readonly brand: unique symbol }>()(
   "EventFeedFailed",
-  { message: Schema.String, reason: Schema.Literals(["TokenRefused", "Transport"]) },
+  {
+    message: Schema.String,
+    reason: Schema.Literals(["TokenRefused", "Transport"]),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
 ) {}
 
 /** Every transport (Socket Mode, HTTP Events API) produces the same stream of decoded callbacks. */

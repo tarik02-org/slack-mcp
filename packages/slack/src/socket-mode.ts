@@ -2,6 +2,7 @@
  * Socket Mode over `effect/socket`: `apps.connections.open` for a wss url, one WebSocket per
  * connection, every envelope acknowledged before it is delivered, a new connection on `disconnect`.
  */
+import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -59,8 +60,10 @@ export const connection = (url: string) =>
       return Stream.fromPull(Effect.succeed(pull)).pipe(
         Stream.mapEffect((text) =>
           handle(text).pipe(
-            Effect.catchTag("SchemaError", () =>
-              Effect.as(Effect.logWarning("Socket Mode: unreadable frame"), { type: "hello" as const }),
+            Effect.catchTag("SchemaError", (error) =>
+              Effect.as(Effect.logWarning("Socket Mode: unreadable frame", Cause.fail(error)), {
+                type: "hello" as const,
+              }),
             ),
           ),
         ),
@@ -73,15 +76,22 @@ export const connection = (url: string) =>
     }),
   );
 
+const refused = (error: { readonly _tag: string }) =>
+  error._tag === "SlackUnauthorized" || error._tag === "SlackForbidden";
+
 /**
  * Envelopes for the app whose app-level token the `SlackClient` sends, across reconnects. Fails
  * only when Slack refuses the token; transport failures reconnect with backoff.
  */
 export const envelopes = Stream.unwrap(Effect.map(AppsConnections.open(), (opened) => connection(opened.url))).pipe(
   Stream.repeat(Schedule.forever),
+  // A refused token ends the stream and is the caller's to report; everything else is logged here and retried.
+  Stream.tapError((error) =>
+    refused(error) ? Effect.void : Effect.logWarning("Socket Mode connection failed; reconnecting", Cause.fail(error)),
+  ),
   Stream.retry(($) =>
     $(Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.seconds(30))])).pipe(
-      Schedule.while(({ input }) => input._tag !== "SlackUnauthorized" && input._tag !== "SlackForbidden"),
+      Schedule.while(({ input }) => !refused(input)),
     ),
   ),
 );

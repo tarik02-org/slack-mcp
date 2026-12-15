@@ -1,4 +1,5 @@
 /** Turns failures into `ToolFailure`s the model can read; nothing secret or internal crosses over. */
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import * as Schema from "effect/Schema";
@@ -10,6 +11,18 @@ export class ToolFailure extends Schema.TaggedError<ToolFailure, { readonly bran
   /** Slack's error code (`channel_not_found`, `missing_scope`, …) or this server's reason. */
   code: Schema.String,
 }) {}
+
+/**
+ * Fails with `failure`, what the model may read, after logging the error behind it: tool results
+ * carry no causes, the log does.
+ */
+export const failWithLog =
+  (failure: ToolFailure) =>
+  (error: Cause.YieldableError): Effect.Effect<never, ToolFailure> =>
+    Effect.logWarning(failure.message, Cause.fail(error)).pipe(
+      Effect.annotateLogs({ code: failure.code }),
+      Effect.andThen(Effect.fail(failure)),
+    );
 
 export type SlackCallError = SlackApiError | HttpClientError.HttpClientError | Schema.SchemaError;
 
@@ -33,9 +46,10 @@ export const slackFailures = <A, R>(effect: Effect.Effect<A, SlackCallError, R>)
       SlackServerError: fromSlack,
       SlackRefused: fromSlack,
       SlackUnexpectedStatus: fromSlack,
-      HttpClientError: () => Effect.fail(new ToolFailure({ message: "Slack is unreachable", code: "unreachable" })),
-      SchemaError: () =>
-        Effect.fail(new ToolFailure({ message: "Slack answered in an unexpected shape", code: "unexpected_response" })),
+      HttpClientError: failWithLog(new ToolFailure({ message: "Slack is unreachable", code: "unreachable" })),
+      SchemaError: failWithLog(
+        new ToolFailure({ message: "Slack answered in an unexpected shape", code: "unexpected_response" }),
+      ),
     }),
   );
 
@@ -51,7 +65,7 @@ const isServerSide = (error: { readonly _tag: string }): error is ServerSideErro
 export const serverFailures = <A, R>(effect: Effect.Effect<A, ToolFailure | ServerSideError, R>) =>
   effect.pipe(
     Effect.catchIf(isServerSide, (error) =>
-      Effect.logError("tool failed on the server").pipe(
+      Effect.logError("tool failed on the server", Cause.fail(error)).pipe(
         Effect.annotateLogs({ error: error._tag }),
         Effect.andThen(
           Effect.fail(new ToolFailure({ message: "the server could not complete this", code: "internal" })),

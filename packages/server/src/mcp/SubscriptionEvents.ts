@@ -4,6 +4,7 @@
  */
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -30,7 +31,10 @@ const eventErrors = <A, R>(effect: Effect.Effect<A, SubscriptionNotFound | Stora
   effect.pipe(
     Effect.catchTags({
       SubscriptionNotFound: (error) => Effect.fail(new McpSchema.NotFound({ message: error.message })),
-      StorageError: () => Effect.fail(McpSchema.InternalError.notImplemented),
+      StorageError: (error) =>
+        Effect.logError("subscription events failed", Cause.fail(error)).pipe(
+          Effect.andThen(Effect.fail(McpSchema.InternalError.notImplemented)),
+        ),
     }),
   );
 

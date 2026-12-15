@@ -3,14 +3,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 import { Filters, Target } from "../events/subscription.ts";
 import { DeliveredEventJson, EndReason, Sinks, SubscriptionMode, subscriptionUri } from "../subscriptions/schema.ts";
 import type { DeliveredEvent, SubscriptionRecord } from "../subscriptions/schema.ts";
 import { isoAt } from "../timestamp.ts";
-import { StorageError } from "./error.ts";
+import { failing } from "./failing.ts";
 import { SubscriptionStore } from "./SubscriptionStore.ts";
 
 const Row = Schema.Struct({
@@ -59,16 +58,6 @@ const toRecord = (row: typeof Row.Type): SubscriptionRecord => ({
   memory: row.memory,
   readCursor: row.readCursor,
 });
-
-const failing =
-  (operation: string) =>
-  <A, R>(effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>) =>
-    effect.pipe(
-      Effect.catchTags({
-        SqlError: () => Effect.fail(new StorageError({ message: `storage failed: ${operation}`, operation })),
-        SchemaError: () => Effect.fail(new StorageError({ message: `unreadable row: ${operation}`, operation })),
-      }),
-    );
 
 export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function* () {
   const sql = yield* SqlClient.SqlClient;

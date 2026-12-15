@@ -36,8 +36,8 @@ export const makeEventSource = Effect.fn("makeEventSource")(function* () {
       Stream.provideService(Socket.WebSocketConstructor, webSocket),
       Stream.mapError((error) =>
         error._tag === "SlackUnauthorized" || error._tag === "SlackForbidden"
-          ? new EventFeedFailed({ message: "Slack refused the app token", reason: "TokenRefused" })
-          : new EventFeedFailed({ message: `Socket Mode failed: ${error._tag}`, reason: "Transport" }),
+          ? new EventFeedFailed({ message: "Slack refused the app token", reason: "TokenRefused", cause: error })
+          : new EventFeedFailed({ message: `Socket Mode failed: ${error._tag}`, reason: "Transport", cause: error }),
       ),
     );
 

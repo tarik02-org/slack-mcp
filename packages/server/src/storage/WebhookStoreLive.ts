@@ -3,12 +3,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
 import type { DeliveryState, WebhookHealth } from "../webhook/delivery.ts";
 import { Delivery, DeliveryAttempt, Webhook } from "../webhook/schema.ts";
-import { StorageError } from "./error.ts";
+import { failing } from "./failing.ts";
 import { WebhookStore } from "./WebhookStore.ts";
 import type { NewDelivery, StoredWebhook } from "./WebhookStore.ts";
 
@@ -33,17 +32,6 @@ const toStored = (row: typeof WebhookRow.Type): StoredWebhook => ({
   },
   sealedSecret: row.sealedSecret,
 });
-
-/** Every store error is one tag naming its operation; SQL text and rows stay out of it. */
-const failing =
-  (operation: string) =>
-  <A, R>(effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, R>) =>
-    effect.pipe(
-      Effect.catchTags({
-        SqlError: () => Effect.fail(new StorageError({ message: `storage failed: ${operation}`, operation })),
-        SchemaError: () => Effect.fail(new StorageError({ message: `unreadable row: ${operation}`, operation })),
-      }),
-    );
 
 export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
   const sql = yield* SqlClient.SqlClient;

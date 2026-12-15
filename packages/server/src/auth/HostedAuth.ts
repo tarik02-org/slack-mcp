@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 /** Better Auth failed outside a client error it answers itself. Carries the operation only. */
 export class HostedAuthFailed extends Schema.TaggedError<HostedAuthFailed, { readonly brand: unique symbol }>()(
   "HostedAuthFailed",
-  { message: Schema.String, operation: Schema.String },
+  { message: Schema.String, operation: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 export type Verification =

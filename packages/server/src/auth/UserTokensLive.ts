@@ -23,15 +23,20 @@ export const makeUserTokens = Effect.fn("makeUserTokens")(function* () {
     // TODO(hosted): refresh rotating (`xoxe.`) tokens with `oauth.v2.access` before `expiresAt`.
     const installation = yield* store
       .latestForUser(principal.userId)
-      .pipe(Effect.catchTag("StorageError", () => Effect.fail(unavailable)));
+      .pipe(
+        Effect.catchTag("StorageError", (cause) =>
+          Effect.fail(new UserTokenUnavailable({ message: unavailable.message, cause })),
+        ),
+      );
     if (Option.isNone(installation)) {
       return yield* unavailable;
     }
     const { appId, teamId, slackUserId, sealedToken } = installation.value;
     return yield* box.open(sealedToken, installationTokenContext(appId, teamId, slackUserId)).pipe(
       Effect.catchTags({
-        SecretUnreadable: () => Effect.fail(unavailable),
-        EncryptionUnavailable: () => Effect.fail(unavailable),
+        SecretUnreadable: (cause) => Effect.fail(new UserTokenUnavailable({ message: unavailable.message, cause })),
+        EncryptionUnavailable: (cause) =>
+          Effect.fail(new UserTokenUnavailable({ message: unavailable.message, cause })),
       }),
     );
   });

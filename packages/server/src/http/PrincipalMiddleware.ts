@@ -4,6 +4,7 @@
  * start OAuth discovery on a 401.
  */
 import * as McpServer from "effect/ai/McpServer";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -88,9 +89,18 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
           refuse(429, "too_many_requests", error.message, {
             "retry-after": `${Math.max(1, Math.ceil(error.retryAfterMillis / 1000))}`,
           }),
-        SlackUnavailable: (error) => refuse(502, "slack_unavailable", error.message),
-        HostedAuthFailed: () => refuse(500, "sign_in_failed", "token verification failed"),
-        StorageError: () => refuse(503, "unavailable", "try again later"),
+        SlackUnavailable: (error) =>
+          Effect.logWarning("could not verify a token with Slack", Cause.fail(error)).pipe(
+            Effect.andThen(refuse(502, "slack_unavailable", error.message)),
+          ),
+        HostedAuthFailed: (error) =>
+          Effect.logError("token verification failed", Cause.fail(error)).pipe(
+            Effect.andThen(refuse(500, "sign_in_failed", "token verification failed")),
+          ),
+        StorageError: (error) =>
+          Effect.logError("could not resolve the request's principal", Cause.fail(error)).pipe(
+            Effect.andThen(refuse(503, "unavailable", "try again later")),
+          ),
       }),
     );
   }),

@@ -14,7 +14,7 @@ export class EgressBlocked extends Schema.TaggedError<EgressBlocked, { readonly 
 /** The target could not be resolved or reached. */
 export class EgressUnreachable extends Schema.TaggedError<EgressUnreachable, { readonly brand: unique symbol }>()(
   "EgressUnreachable",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 /** Outbound HTTP for webhooks, under the egress policy, pinned to the address it checked. */

@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 import type { Principal } from "../../auth/principal.ts";
 import { UserTokens } from "../../auth/UserTokens.ts";
 import { ServerConfig } from "../../config/ServerConfig.ts";
-import { slackFailures, ToolFailure } from "./failure.ts";
+import { failWithLog, slackFailures, ToolFailure } from "./failure.ts";
 import type { SlackCallError } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -18,13 +18,13 @@ export const makeSlackCalls = Effect.fn("makeSlackCalls")(function* () {
   const tokens = yield* UserTokens;
 
   const userToken = (principal: Principal) =>
-    tokens
-      .forPrincipal(principal)
-      .pipe(
-        Effect.catchTag("UserTokenUnavailable", (error) =>
-          Effect.fail(new ToolFailure({ message: error.message, code: "not_signed_in" })),
-        ),
-      );
+    tokens.forPrincipal(principal).pipe(
+      Effect.catchTag("UserTokenUnavailable", (error) => {
+        const failure = new ToolFailure({ message: error.message, code: "not_signed_in" });
+        // With a cause the token exists but storage or decryption failed: a server fault worth a log line.
+        return error.cause === undefined ? Effect.fail(failure) : failWithLog(failure)(error);
+      }),
+    );
 
   const run = <A>(principal: Principal, call: Effect.Effect<A, SlackCallError, SlackClient>) =>
     Effect.flatMap(userToken(principal), (token) =>

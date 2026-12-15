@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -70,7 +71,7 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
             }),
           ),
         EgressUnreachable: (error) =>
-          Effect.fail(new WebhookRejected({ message: error.message, reason: "Unreachable" })),
+          Effect.fail(new WebhookRejected({ message: error.message, reason: "Unreachable", cause: error })),
       }),
     );
     if ((yield* store.listByOwner(owner)).length >= maxWebhooksPerOwner) {
@@ -141,6 +142,11 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
   });
 
   const invalid = new ClaimInvalid({ message: "this link is unknown, already used, or expired" });
+  // The caller only learns the link failed; the log says the stored secret would not open.
+  const unopenable = (error: Cause.YieldableError) =>
+    Effect.logError("a webhook secret could not be opened for its claim", Cause.fail(error)).pipe(
+      Effect.andThen(Effect.fail(invalid)),
+    );
   const claim = Effect.fn("Webhooks.claim")(function* (id: string, nonce: string) {
     const claimed = yield* store.takeClaim(yield* hashNonce(nonce), yield* Clock.currentTimeMillis);
     if (Option.isNone(claimed) || claimed.value !== id) {
@@ -152,8 +158,8 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
     }
     return yield* box.open(stored.value.sealedSecret, secretContext(id)).pipe(
       Effect.catchTags({
-        SecretUnreadable: () => Effect.fail(invalid),
-        EncryptionUnavailable: () => Effect.fail(invalid),
+        SecretUnreadable: (error) => unopenable(error),
+        EncryptionUnavailable: (error) => unopenable(error),
       }),
     );
   });

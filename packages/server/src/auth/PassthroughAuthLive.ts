@@ -3,6 +3,7 @@ import { SlackClientLive } from "@slack-mcp/slack/client-live";
 import * as Auth from "@slack-mcp/slack/web/auth";
 import * as Cache from "effect/Cache";
 import * as Digest from "effect/crypto/Digest";
+import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -56,7 +57,8 @@ export const makePassthroughAuth = Effect.fn("makePassthroughAuth")(function* ()
                   retryAfterMillis: Duration.toMillis(error.reason.retryAfter),
                 }),
               )
-            : Effect.void,
+            : // A limiter that cannot answer lets the request through (fail open), and says so.
+              Effect.logWarning("rate limiter unavailable; request allowed", Cause.fail(error)),
         ),
       );
 
@@ -74,14 +76,16 @@ export const makePassthroughAuth = Effect.fn("makePassthroughAuth")(function* ()
       Effect.catchTags({
         SlackUnauthorized: () => Effect.fail(new InvalidSlackToken({ message: "Slack does not accept this token" })),
         SlackForbidden: () => Effect.fail(new InvalidSlackToken({ message: "Slack does not accept this token" })),
-        SlackNotFound: () => Effect.fail(new SlackUnavailable({ message: "auth.test failed" })),
-        SlackInvalidRequest: () => Effect.fail(new SlackUnavailable({ message: "auth.test failed" })),
-        SlackRateLimited: () => Effect.fail(new SlackUnavailable({ message: "Slack rate-limited auth.test" })),
-        SlackServerError: () => Effect.fail(new SlackUnavailable({ message: "Slack failed auth.test" })),
-        SlackRefused: () => Effect.fail(new SlackUnavailable({ message: "auth.test failed" })),
-        SlackUnexpectedStatus: () => Effect.fail(new SlackUnavailable({ message: "auth.test failed" })),
-        HttpClientError: () => Effect.fail(new SlackUnavailable({ message: "Slack is unreachable" })),
-        SchemaError: () => Effect.fail(new SlackUnavailable({ message: "auth.test answered unexpectedly" })),
+        SlackNotFound: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+        SlackInvalidRequest: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+        SlackRateLimited: (cause) =>
+          Effect.fail(new SlackUnavailable({ message: "Slack rate-limited auth.test", cause })),
+        SlackServerError: (cause) => Effect.fail(new SlackUnavailable({ message: "Slack failed auth.test", cause })),
+        SlackRefused: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+        SlackUnexpectedStatus: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+        HttpClientError: (cause) => Effect.fail(new SlackUnavailable({ message: "Slack is unreachable", cause })),
+        SchemaError: (cause) =>
+          Effect.fail(new SlackUnavailable({ message: "auth.test answered unexpectedly", cause })),
       }),
     );
 

@@ -27,7 +27,7 @@ export class TooManyRequests extends Schema.TaggedError<TooManyRequests, { reado
 /** Slack could not be asked about the token. */
 export class SlackUnavailable extends Schema.TaggedError<SlackUnavailable, { readonly brand: unique symbol }>()(
   "SlackUnavailable",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 export type PassthroughRejection =

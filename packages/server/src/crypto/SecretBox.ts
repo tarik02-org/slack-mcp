@@ -6,14 +6,14 @@ import * as Schema from "effect/Schema";
 /** A sealed value could not be opened: wrong key, wrong context, or tampered. Carries no plaintext. */
 export class SecretUnreadable extends Schema.TaggedError<SecretUnreadable, { readonly brand: unique symbol }>()(
   "SecretUnreadable",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 /** Hosted mode has no `server.encryptionKey`, so nothing can be stored encrypted. */
 export class EncryptionUnavailable extends Schema.TaggedError<
   EncryptionUnavailable,
   { readonly brand: unique symbol }
->()("EncryptionUnavailable", { message: Schema.String }) {}
+>()("EncryptionUnavailable", { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) }) {}
 
 /**
  * Encrypts secrets at rest. `context` binds a sealed value to where it is stored

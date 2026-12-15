@@ -1,4 +1,5 @@
 /** Reads the YAML configuration, validates it, then resolves its secret references. */
+import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,12 +23,13 @@ const resolveSecret = Effect.fn("Config.resolveSecret")(function* (ref: SecretRe
   if (ref._tag === "File") {
     const fs = yield* FileSystem.FileSystem;
     const text = yield* fs.readFileString(ref.path).pipe(
-      Effect.catchTag("PlatformError", () =>
+      Effect.catchTag("PlatformError", (cause) =>
         Effect.fail(
           new SecretUnavailable({
             message: `secret file ${ref.path} is unreadable`,
             reason: "FileUnreadable",
             source: ref.path,
+            cause,
           }),
         ),
       ),
@@ -36,7 +38,12 @@ const resolveSecret = Effect.fn("Config.resolveSecret")(function* (ref: SecretRe
     return Option.some(text.replace(/\r?\n$/, ""));
   }
   const value = yield* Config.option(Config.Redacted(ref.name)).pipe(
-    Effect.catchTag("ConfigError", () => Effect.succeed(Option.none<Redacted.Redacted>())),
+    // Only a missing variable is expected here; anything else is logged, then read as missing.
+    Effect.catchTag("ConfigError", (error) =>
+      Effect.logWarning(`environment variable ${ref.name} could not be read`, Cause.fail(error)).pipe(
+        Effect.as(Option.none<Redacted.Redacted>()),
+      ),
+    ),
   );
   if (Option.isNone(value) && !ref.optional) {
     return yield* new SecretUnavailable({
@@ -76,11 +83,12 @@ export const parseConfig = Effect.fn("Config.parse")(function* (text: string, pa
   // Validate while secrets are still references, so a schema error can never quote a secret.
   yield* decodeRaw(tree).pipe(
     Effect.catchTag("SchemaError", (error) =>
-      Effect.fail(new ConfigInvalid({ message: `${path}: ${error.message}`, path })),
+      Effect.fail(new ConfigInvalid({ message: `${path}: ${error.message}`, path, cause: error })),
     ),
   );
   const resolved = yield* resolveTree(tree);
   return yield* decodeResolved(Option.getOrNull(resolved)).pipe(
+    // No cause: secrets are resolved now, and a schema issue would quote them.
     Effect.catchTag("SchemaError", () =>
       Effect.fail(new ConfigInvalid({ message: `${path}: a required secret resolved to nothing`, path })),
     ),
@@ -92,8 +100,8 @@ export const loadConfig = Effect.fn("Config.load")(function* (path: string) {
   const text = yield* fs
     .readFileString(path)
     .pipe(
-      Effect.catchTag("PlatformError", () =>
-        Effect.fail(new ConfigInvalid({ message: `${path}: cannot read the configuration file`, path })),
+      Effect.catchTag("PlatformError", (cause) =>
+        Effect.fail(new ConfigInvalid({ message: `${path}: cannot read the configuration file`, path, cause })),
       ),
     );
   return yield* parseConfig(text, path);

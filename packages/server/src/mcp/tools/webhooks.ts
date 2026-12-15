@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import { CurrentPrincipal, ownerKey } from "../../auth/principal.ts";
 import { Delivery, DeliveryAttempt, Webhook } from "../../webhook/schema.ts";
 import { Webhooks } from "../../webhook/Webhooks.ts";
-import { notFound, serverFailures, ToolFailure } from "./failure.ts";
+import { failWithLog, notFound, serverFailures, ToolFailure } from "./failure.ts";
 
 const dependencies = [CurrentPrincipal];
 const WebhookId = Schema.Struct({ webhook_id: Schema.String });
@@ -96,9 +96,11 @@ export const WebhookToolsLive = WebhookTools.toLayer(
             format: params.format === "github" ? "GitHub" : "StandardWebhooks",
           })
           .pipe(
-            Effect.catchTag("WebhookRejected", (error) =>
-              Effect.fail(new ToolFailure({ message: error.message, code: error.reason })),
-            ),
+            Effect.catchTag("WebhookRejected", (error) => {
+              const failure = new ToolFailure({ message: error.message, code: error.reason });
+              // An unreachable target is worth a log line with its network cause; the rest are the caller's to fix.
+              return error.reason === "Unreachable" ? failWithLog(failure)(error) : Effect.fail(failure);
+            }),
           );
         return {
           webhook: created.webhook,

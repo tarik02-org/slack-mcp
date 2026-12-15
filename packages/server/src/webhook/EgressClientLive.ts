@@ -5,6 +5,7 @@
  */
 import * as NodeDns from "@effect/platform-node/NodeDns";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -30,7 +31,7 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
   const resolve = (hostname: string) =>
     dns.lookup(hostname).pipe(
       Effect.map((addresses) => addresses.map(NetAddress.formatIp)),
-      Effect.mapError(() => new EgressUnreachable({ message: `cannot resolve ${hostname}` })),
+      Effect.mapError((cause) => new EgressUnreachable({ message: `cannot resolve ${hostname}`, cause })),
     );
 
   const dispatcher = yield* NodeHttpClient.makeDispatcherOptions({
@@ -42,7 +43,11 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
         );
         Effect.runCallbackWith(context)(admitted, {
           onExit: (exit) => {
-            const allowed = Exit.isSuccess(exit) ? exit.value : [];
+            if (Exit.isFailure(exit)) {
+              callback(new Error(`cannot resolve ${hostname}`, { cause: Cause.squash(exit.cause) }), []);
+              return;
+            }
+            const allowed = exit.value;
             const [first] = allowed;
             if (first === undefined) {
               callback(new Error(`no address of ${hostname} is admitted by the egress policy`), []);
@@ -94,7 +99,7 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
     return yield* client.execute(request).pipe(
       Effect.flatMap((response) => Effect.as(Stream.runDrain(response.stream), response.status)),
       Effect.timeout(timeout),
-      Effect.mapError(() => new EgressUnreachable({ message: `cannot reach ${new URL(url).host}` })),
+      Effect.mapError((cause) => new EgressUnreachable({ message: `cannot reach ${new URL(url).host}`, cause })),
     );
   });
 

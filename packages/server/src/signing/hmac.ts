@@ -15,7 +15,7 @@ const utf8 = new TextEncoder();
 
 export class SecretMalformed extends Schema.TaggedError<SecretMalformed, { readonly brand: unique symbol }>()(
   "SecretMalformed",
-  { message: Schema.String },
+  { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
 ) {}
 
 /** Standard Webhooks (`webhook-signature`). */
@@ -27,7 +27,7 @@ export const standardWebhookSignature = Effect.fn("Signing.standardWebhook")(fun
 ) {
   return yield* Effect.try({
     try: () => new Webhook(Redacted.value(secret)).sign(id, new Date(timestampSeconds * 1000), body),
-    catch: () => new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64" }),
+    catch: (cause) => new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64", cause }),
   });
 });
 
@@ -35,7 +35,7 @@ export const standardWebhookSignature = Effect.fn("Signing.standardWebhook")(fun
 export const githubSignature = Effect.fn("Signing.github")(function* (secret: Redacted.Redacted, body: string) {
   return yield* Effect.tryPromise({
     try: () => signGithub(Redacted.value(secret), body),
-    catch: () => new SecretMalformed({ message: "a GitHub webhook secret is not empty" }),
+    catch: (cause) => new SecretMalformed({ message: "a GitHub webhook secret is not empty", cause }),
   });
 });
 

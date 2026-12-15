@@ -6,6 +6,7 @@ import * as Credential from "@slack-mcp/slack/credential";
 import { SlackClientLive } from "@slack-mcp/slack/client-live";
 import * as OauthV2 from "@slack-mcp/slack/web/oauth-v2";
 import * as Users from "@slack-mcp/slack/web/users";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -43,6 +44,18 @@ const page = (title: string, body: string, status = 200) =>
 const failure = (message: string, status = 400) =>
   Effect.succeed(page("Sign-in failed", `<p>${escape(message)}</p>`, status));
 
+/** The failure page, after logging the error behind it: an error when the server is at fault (5xx), else a warning. */
+const failed =
+  (message: string, status = 400) =>
+  (error: Cause.YieldableError) =>
+    (status >= 500 ? Effect.logError : Effect.logWarning)(`sign-in failed: ${message}`, Cause.fail(error)).pipe(
+      Effect.andThen(failure(message, status)),
+    );
+
+/** An empty answer with `status`, after logging the error behind it. */
+const failedEmpty = (status: number) => (error: Cause.YieldableError) =>
+  Effect.logError("auth route failed", Cause.fail(error)).pipe(Effect.as(HttpServerResponse.empty({ status })));
+
 /** The absolute URL of the current request, for Better Auth's web handler. */
 const webRequest = Effect.gen(function* () {
   const config = yield* ServerConfig;
@@ -63,8 +76,8 @@ const betterAuthRoute = Effect.gen(function* () {
   Effect.catchTags({
     RequestParseError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
     RouteNotFound: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
-    InternalError: () => Effect.succeed(HttpServerResponse.empty({ status: 500 })),
-    HostedAuthFailed: () => Effect.succeed(HttpServerResponse.text("sign-in failed", { status: 500 })),
+    InternalError: failedEmpty(500),
+    HostedAuthFailed: failedEmpty(500),
   }),
 );
 
@@ -78,8 +91,8 @@ const authorizationServerMetadata = Effect.gen(function* () {
   Effect.catchTags({
     RequestParseError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
     RouteNotFound: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
-    InternalError: () => Effect.succeed(HttpServerResponse.empty({ status: 500 })),
-    HostedAuthFailed: () => Effect.succeed(HttpServerResponse.text("metadata unavailable", { status: 500 })),
+    InternalError: failedEmpty(500),
+    HostedAuthFailed: failedEmpty(500),
   }),
 );
 
@@ -117,7 +130,7 @@ const login = Effect.gen(function* () {
   authorize.searchParams.set("state", state);
   authorize.searchParams.set("redirect_uri", new URL("/oauth/slack/callback", config.server.publicUrl).href);
   return HttpServerResponse.redirect(authorize.href, { status: 302, headers: { "cache-control": "no-store" } });
-}).pipe(Effect.catchTag("StorageError", () => failure("Try again later.", 503)));
+}).pipe(Effect.catchTag("StorageError", failed("Try again later.", 503)));
 
 /** Slack's redirect: exchange the code, store the user token sealed, sign the user in, resume. */
 const callback = Effect.gen(function* () {
@@ -212,19 +225,23 @@ const callback = Effect.gen(function* () {
   );
 }).pipe(
   Effect.catchTags({
-    SlackUnauthorized: () => failure("Slack refused the sign-in."),
-    SlackForbidden: () => failure("Slack refused the sign-in."),
-    SlackNotFound: () => failure("Slack refused the sign-in."),
-    SlackInvalidRequest: (error) => failure(`Slack refused the sign-in (${error.code}).`),
-    SlackRateLimited: () => failure("Slack is busy; try again.", 503),
-    SlackServerError: () => failure("Slack is unavailable; try again.", 503),
-    SlackRefused: (error) => failure(`Slack refused the sign-in (${error.code}).`),
-    SlackUnexpectedStatus: () => failure("Slack is unavailable; try again.", 503),
-    HttpClientError: () => failure("Slack is unreachable; try again.", 503),
-    SchemaError: () => failure("Slack answered unexpectedly.", 502),
-    StorageError: () => failure("Try again later.", 503),
-    EncryptionUnavailable: () => failure("This server cannot store tokens (no encryption key).", 500),
-    HostedAuthFailed: () => failure("Sign-in failed; try again.", 500),
+    SlackUnauthorized: failed("Slack refused the sign-in."),
+    SlackForbidden: failed("Slack refused the sign-in."),
+    SlackNotFound: failed("Slack refused the sign-in."),
+    SlackInvalidRequest: (error) => failed(`Slack refused the sign-in (${error.code}).`)(error),
+    SlackRateLimited: failed("Slack is busy; try again.", 503),
+    SlackServerError: failed("Slack is unavailable; try again.", 503),
+    SlackRefused: (error) => failed(`Slack refused the sign-in (${error.code}).`)(error),
+    SlackUnexpectedStatus: failed("Slack is unavailable; try again.", 503),
+    HttpClientError: failed("Slack is unreachable; try again.", 503),
+    // The token exchange's answer carries tokens and a schema issue quotes it, so this log has no cause.
+    SchemaError: () =>
+      Effect.logError("sign-in failed: Slack answered unexpectedly").pipe(
+        Effect.andThen(failure("Slack answered unexpectedly.", 502)),
+      ),
+    StorageError: failed("Try again later.", 503),
+    EncryptionUnavailable: failed("This server cannot store tokens (no encryption key).", 500),
+    HostedAuthFailed: failed("Sign-in failed; try again.", 500),
   }),
 );
 
@@ -266,8 +283,8 @@ const consentAnswer = Effect.gen(function* () {
   return HttpServerResponse.redirect(next, { status: 302 });
 }).pipe(
   Effect.catchTags({
-    HttpServerError: () => failure("The consent form is incomplete."),
-    HostedAuthFailed: () => failure("Consent failed; sign in again.", 400),
+    HttpServerError: failed("The consent form is incomplete."),
+    HostedAuthFailed: failed("Consent failed; sign in again.", 400),
   }),
 );
 
