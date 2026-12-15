@@ -10,6 +10,8 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 
 import { Background } from "@slack-mcp/core/Background";
+import { featuresOf } from "@slack-mcp/core/config/schema";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
 import { Subscriptions } from "@slack-mcp/core/subscriptions/Subscriptions";
 import { DeliveryWorker } from "@slack-mcp/core/webhook/DeliveryWorker";
 
@@ -23,10 +25,15 @@ export const BackgroundForked = Layer.effect(
 
 export const BackgroundLoops = Layer.effectDiscard(
   Effect.gen(function* () {
+    const features = featuresOf(yield* ServerConfig);
     const subscriptions = yield* Subscriptions;
     const delivery = yield* DeliveryWorker;
-    yield* Effect.forkScoped(subscriptions.runFeeds);
-    yield* subscriptions.sweep.pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkScoped);
-    yield* delivery.tick.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(1))), Effect.forkScoped);
+    if (features.subscriptions) {
+      yield* Effect.forkScoped(subscriptions.runFeeds);
+      yield* subscriptions.sweep.pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkScoped);
+    }
+    if (features.webhooks) {
+      yield* delivery.tick.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(1))), Effect.forkScoped);
+    }
   }),
 );

@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 
 import { ownerKey } from "../auth/principal.ts";
 import type { Principal } from "../auth/principal.ts";
+import { featuresOf } from "../config/schema.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { decodeEventCallback } from "../events/event.ts";
 import type { EventCallback } from "../events/event.ts";
@@ -248,6 +249,9 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
         message: "this deployment receives events only for its configured apps",
         reason: "NoEventFeed",
       });
+    }
+    if (request.sinks.webhookId !== null && !featuresOf(config).webhooks) {
+      return yield* new SubscriptionRejected({ message: "webhooks are turned off here", reason: "WebhooksDisabled" });
     }
     if (request.sinks.webhookId !== null) {
       yield* webhooks

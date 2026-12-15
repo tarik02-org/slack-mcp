@@ -6,6 +6,8 @@
  * `WorkerServicesLive`, `Background` per request (its `waitUntil`), and runs `scheduled` about
  * every minute and `deliverDue` after requests that may queue webhook deliveries.
  */
+import { featuresOf } from "@slack-mcp/core/config/schema";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
 import { EventSourceNone } from "@slack-mcp/core/events/EventSourceLive";
 import { AddressLimitMiddleware } from "@slack-mcp/core/http/AddressLimitMiddleware";
 import { HostedRoutesLive } from "@slack-mcp/core/http/hosted-routes";
@@ -39,11 +41,17 @@ export const WorkerServicesLive = ServicesLive.pipe(
 
 export const WorkerRoutesLive = Layer.mergeAll(McpStatelessLive, RoutesLive, HostedRoutesLive, AddressLimitMiddleware);
 
-/** Attempts the webhook deliveries that are due. */
-export const deliverDue = Effect.flatMap(Effect.service(DeliveryWorker), (worker) => worker.tick);
+/** Attempts the webhook deliveries that are due, when webhooks are on. */
+export const deliverDue = Effect.gen(function* () {
+  if (featuresOf(yield* ServerConfig).webhooks) {
+    yield* (yield* DeliveryWorker).tick;
+  }
+});
 
 /** The minute's housekeeping: end expired subscriptions, then retry due deliveries. */
-export const scheduled = Effect.andThen(
-  Effect.flatMap(Effect.service(Subscriptions), (subscriptions) => subscriptions.sweep),
-  deliverDue,
-);
+export const scheduled = Effect.gen(function* () {
+  if (featuresOf(yield* ServerConfig).subscriptions) {
+    yield* (yield* Subscriptions).sweep;
+  }
+  yield* deliverDue;
+});

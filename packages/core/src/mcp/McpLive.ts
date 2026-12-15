@@ -4,13 +4,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import { ConfigInvalid } from "../config/error.ts";
+import { featuresOf } from "../config/schema.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { ClientPreferencesMiddleware } from "../http/ClientPreferencesMiddleware.ts";
 import { PrincipalMiddleware } from "../http/PrincipalMiddleware.ts";
 import { Subscriptions } from "../subscriptions/Subscriptions.ts";
 import { SubscriptionEvent, SubscriptionResource } from "./SubscriptionEvents.ts";
 import { ToolTelemetry } from "./ToolTelemetry.ts";
-import { ToolVisibility } from "./ToolVisibility.ts";
+import { toolVisibility } from "./ToolVisibility.ts";
+import { catalog, toolsets } from "./catalog.ts";
 import { CanvasTools, CanvasToolsLive } from "./tools/canvases.ts";
 import { ConversationTools, ConversationToolsLive } from "./tools/conversations.ts";
 import { FileTools, FileToolsLive } from "./tools/files.ts";
@@ -29,15 +32,12 @@ const CoreTools = Layer.mergeAll(
   McpServer.toolkit(FileTools).pipe(Layer.provide(FileToolsLive)),
   McpServer.toolkit(ListTools).pipe(Layer.provide(ListToolsLive)),
   McpServer.toolkit(ConversationTools).pipe(Layer.provide(ConversationToolsLive)),
-  McpServer.toolkit(SubscriptionTools).pipe(Layer.provide(SubscriptionToolsLive)),
 );
+
+const SubscriptionToolkit = McpServer.toolkit(SubscriptionTools).pipe(Layer.provide(SubscriptionToolsLive));
 
 const WebhookToolkit = McpServer.toolkit(WebhookTools).pipe(Layer.provide(WebhookToolsLive));
 
-/**
- * Every tool, resource and event. Without `webhooks` the webhook tools are left out: a new webhook's
- * secret is claimed over HTTP, which stdio has none of.
- */
 /** Forwards subscription changes as `notifications/resources/updated` to connected clients. */
 const SubscriptionNotifications = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -50,14 +50,31 @@ const SubscriptionNotifications = Layer.effectDiscard(
   }),
 );
 
-export const registrations = (options: { readonly webhooks: boolean }) =>
-  Layer.mergeAll(
-    (options.webhooks ? Layer.merge(CoreTools, WebhookToolkit) : CoreTools).pipe(
-      Layer.provide(ToolVisibility.combine(ToolTelemetry).layer),
-    ),
-    SubscriptionResource,
-    SubscriptionEvent,
-    SubscriptionNotifications,
+/**
+ * Every tool, resource and event the configuration's `features` leave on, behind client preferences
+ * and `features.deniedTools`. `transport.webhooks: false` drops the webhook tools where no HTTP
+ * server can hand out their secrets (stdio).
+ */
+export const registrations = (transport: { readonly webhooks: boolean }) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const features = featuresOf(yield* ServerConfig);
+      const unknown = features.deniedTools.filter((name) => !catalog.has(name) && !(name in toolsets));
+      if (unknown.length > 0) {
+        return yield* new ConfigInvalid({
+          message: `features.deniedTools: unknown ${unknown.join(", ")}`,
+          path: "features",
+        });
+      }
+      const tools = Layer.mergeAll(
+        CoreTools,
+        features.subscriptions ? SubscriptionToolkit : Layer.empty,
+        features.webhooks && transport.webhooks ? WebhookToolkit : Layer.empty,
+      ).pipe(Layer.provide(toolVisibility(new Set(features.deniedTools)).combine(ToolTelemetry).layer));
+      return features.subscriptions
+        ? Layer.mergeAll(tools, SubscriptionResource, SubscriptionEvent, SubscriptionNotifications)
+        : tools;
+    }),
   );
 
 export const serverInfo = {

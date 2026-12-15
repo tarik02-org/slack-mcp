@@ -8,7 +8,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { ConfigInvalid, SecretUnavailable } from "./error.ts";
-import { AppConfig, RawAppConfig } from "./schema.ts";
+import { AppConfig, featuresOf, RawAppConfig } from "./schema.ts";
 import type { SecretRef } from "./secret.ts";
 import { parseYaml } from "./yaml.ts";
 import type { Tree } from "./yaml.ts";
@@ -77,6 +77,20 @@ const resolveTree = (tree: Tree): Effect.Effect<Option.Option<Tree>, SecretUnava
   return Effect.succeedSome(tree);
 };
 
+/** Settings that need a feature this configuration turned off. */
+export const featureConflicts = (config: AppConfig): ReadonlyArray<string> => {
+  const features = featuresOf(config);
+  return config.apps.flatMap((app) =>
+    app.events._tag === "None"
+      ? []
+      : !features.subscriptions
+        ? [`apps[${app.id}].events needs features.subscriptions`]
+        : app.events._tag === "SocketMode" && !features.socketMode
+          ? [`apps[${app.id}].events is Socket Mode, but features.socketMode is off`]
+          : [],
+  );
+};
+
 /** The configuration in `text`, read from `path` (which only names the file in errors). */
 export const parseConfig = Effect.fn("Config.parse")(function* (text: string, path: string) {
   const tree = yield* parseYaml(text, path);
@@ -87,12 +101,17 @@ export const parseConfig = Effect.fn("Config.parse")(function* (text: string, pa
     ),
   );
   const resolved = yield* resolveTree(tree);
-  return yield* decodeResolved(Option.getOrNull(resolved)).pipe(
+  const config = yield* decodeResolved(Option.getOrNull(resolved)).pipe(
     // No cause: secrets are resolved now, and a schema issue would quote them.
     Effect.catchTag("SchemaError", () =>
       Effect.fail(new ConfigInvalid({ message: `${path}: a required secret resolved to nothing`, path })),
     ),
   );
+  const conflicts = featureConflicts(config);
+  if (conflicts.length > 0) {
+    return yield* new ConfigInvalid({ message: `${path}: ${conflicts.join("; ")}`, path });
+  }
+  return config;
 });
 
 export const loadConfig = Effect.fn("Config.load")(function* (path: string) {

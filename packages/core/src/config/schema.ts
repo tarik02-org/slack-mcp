@@ -55,6 +55,23 @@ export const Limits = Schema.Struct({
   maxWebhooks: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(20)),
 });
 
+/** What this deployment offers; everything is on unless turned off. */
+export const Features = Schema.Struct({
+  /** Off: no subscription tools, resources or events, no event feeds; apps take `events: { _tag: None }`. */
+  subscriptions: Schema.Boolean.pipe(withDefault(true)),
+  /** Off: no webhook tools, no secret-claim route, no delivery worker. */
+  webhooks: Schema.Boolean.pipe(withDefault(true)),
+  /** Off: no Socket Mode, neither for configured apps nor with a client's `X-Slack-App-Token`. */
+  socketMode: Schema.Boolean.pipe(withDefault(true)),
+  /** Tool or toolset names never offered; clients narrow within what is left. */
+  deniedTools: Schema.Array(Schema.String).pipe(withDefault([])),
+});
+export type Features = typeof Features.Type;
+
+/** The features of a configuration; a file without `features` has them all. */
+export const featuresOf = (config: { readonly features?: Features }): Features =>
+  config.features ?? { subscriptions: true, webhooks: true, socketMode: true, deniedTools: [] };
+
 export const EgressRule = Schema.Union([
   Schema.Struct({ cidr: Schema.String, allowHttp: Schema.Boolean.pipe(withDefault(false)) }),
   Schema.Struct({ host: Schema.String, allowHttp: Schema.Boolean.pipe(withDefault(false)) }),
@@ -153,6 +170,7 @@ const make = <S extends Schema.Top>(secret: S) => {
   return Schema.Struct({
     server: Server,
     limits: Limits.pipe(withDefault({})),
+    features: Schema.optionalKey(Features),
     apps: Schema.Array(SlackApp).pipe(withDefault([])),
     subscriptions: Subscriptions.pipe(withDefault({})),
     passthrough: Passthrough.pipe(withDefault({})),

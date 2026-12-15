@@ -136,6 +136,15 @@ webhooks:
   { egress: { allow: [{ cidr | host, allowHttp }] }, retry: { maxAttempts, initialDelaySeconds, deactivateAfter } }
 ```
 
+**Features** **[done]**: `features` turns parts off per deployment (all on by default).
+`subscriptions: false` drops the subscription tools, resources and events and the feeds and sweep;
+`webhooks: false` drops the webhook tools, the secret-claim route and the delivery worker (a
+subscription asking for a webhook is refused); `socketMode: false` uses no Socket Mode, so only
+configured HTTP-events apps feed subscriptions; `deniedTools` (tool or toolset names) are never
+offered, whatever a client asks for. A configuration that needs what it turned off (an app with
+events while subscriptions are off, a Socket Mode app while Socket Mode is off) fails to load, as do
+unknown tool names.
+
 **Rate limits** **[done]**: token buckets (Effect `RateLimiter`) per Slack identity on MCP requests
 (`requestsPerSecond`; a new token does not reset it) and per client address on every route but
 `/healthz`, `/metrics` and Slack's event deliveries (`addressRequestsPerSecond`; covers sign-in and

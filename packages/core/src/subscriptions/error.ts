@@ -13,6 +13,7 @@ export class SubscriptionRejected extends Schema.TaggedError<SubscriptionRejecte
       "NoSink",
       "InvalidTarget",
       "NoEventFeed",
+      "WebhooksDisabled",
     ]),
   },
 ) {}

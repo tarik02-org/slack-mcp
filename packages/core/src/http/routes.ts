@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import { featuresOf } from "../config/schema.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { Background } from "../Background.ts";
 import { Subscriptions } from "../subscriptions/Subscriptions.ts";
@@ -93,8 +94,12 @@ const slackEvents = Effect.gen(function* () {
   }),
 );
 
-export const RoutesLive = Layer.mergeAll(
-  HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok")),
-  HttpRouter.add("GET", "/webhooks/:id/secret", claimSecret),
-  HttpRouter.add("POST", "/slack/events/:appId", slackEvents),
+export const RoutesLive = Layer.unwrap(
+  Effect.map(Effect.service(ServerConfig), (config) =>
+    Layer.mergeAll(
+      HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok")),
+      HttpRouter.add("POST", "/slack/events/:appId", slackEvents),
+      featuresOf(config).webhooks ? HttpRouter.add("GET", "/webhooks/:id/secret", claimSecret) : Layer.empty,
+    ),
+  ),
 );

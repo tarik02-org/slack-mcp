@@ -45,17 +45,16 @@ export default Cloudflare.Worker(
       ),
     ).pipe(Layer.provideMerge(SQL.D1Layer(d1)), Layer.provideMerge(ServerConfigFromText(configText)));
 
+    const Services = WorkerServicesLive.pipe(Layer.provideMerge(Platform));
     // Built on the first event, never at deploy; workerd has no isolate teardown, so the scope stays open.
     const isolate = yield* Scope.make();
-    const services = yield* Effect.cached(
-      Layer.buildWithScope(WorkerServicesLive.pipe(Layer.provideMerge(Platform)), isolate).pipe(Effect.orDie),
-    );
+    const services = yield* Effect.cached(Layer.buildWithScope(Services, isolate).pipe(Effect.orDie));
     const handler = yield* Effect.cached(
       Effect.flatMap(services, (context) =>
         HttpRouter.toHttpEffect(WorkerRoutesLive).pipe(Effect.provide(context), Scope.provide(isolate)),
       ).pipe(Effect.orDie),
     );
-    const inIsolate = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof WorkerServicesLive>>) =>
+    const inIsolate = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof Services>>) =>
       Effect.flatMap(services, (context) => Effect.provide(effect, context));
 
     yield* Cloudflare.Workers.cron("* * * * *", () => inIsolate(scheduled));
