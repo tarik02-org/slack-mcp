@@ -6,56 +6,61 @@ route or type with a TODO, unmarked is designed only.
 
 ## 1. Requirements
 
-### Parity with mcp.slack.com
+### Parity with mcp.slack.com **[done]**
 
-| Area      | Tools                                                                           | Slack methods                                                                       |
-| --------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Search    | `search_messages`, `search_files`, `search_channels`, `search_users`            | `search.messages`, `search.files`, `conversations.list`\*, `users.list`\*           |
-| Read      | `read_channel`, `read_thread`, `read_user`                                      | `conversations.history`, `conversations.replies`, `users.info`, `users.profile.get` |
-| Write     | `send_message` **[done]**, `schedule_message`, `edit_message`, `delete_message` | `chat.postMessage`, `chat.scheduleMessage`, `chat.update`, `chat.delete`            |
-| Reactions | `add_reaction`, `remove_reaction`                                               | `reactions.add`, `reactions.remove`                                                 |
-| Canvases  | `read_canvas`, `create_canvas`, `edit_canvas`                                   | `files.info` + download, `canvases.create`, `canvases.edit`                         |
-| Files     | `upload_file`, `read_file`                                                      | `files.getUploadURLExternal`, `files.completeUploadExternal`, `files.info`          |
+| Area      | Tools                                                                | Slack methods                                                                        |
+| --------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Search    | `search_messages`, `search_files`, `search_channels`, `search_users` | `search.messages`, `search.files`, `conversations.list`\*, `users.list`\*            |
+| Read      | `read_channel`, `read_thread`, `read_user`                           | `conversations.history`, `conversations.replies`, `users.info`, `users.profile.get`  |
+| Write     | `send_message`, `schedule_message`, `edit_message`, `delete_message` | `chat.postMessage`, `chat.scheduleMessage`, `chat.update`, `chat.delete`             |
+| Reactions | `add_reaction`, `remove_reaction`                                    | `reactions.add`, `reactions.remove`                                                  |
+| Canvases  | `read_canvas`, `create_canvas`, `edit_canvas`                        | `canvases.getContent`, `canvases.create`, `canvases.edit`                            |
+| Files     | `upload_file`, `read_file`                                           | `files.getUploadURLExternal` + upload + `files.completeUploadExternal`, `files.info` |
 
-\* No search API exists for channels and users: the server pages the list once per token, caches it
-for minutes, and matches names locally (as the mention directory already does).
+\* No search API exists for channels and users: `search_channels` pages `conversations.list` (up to
+10 pages) and matches name, topic and purpose; `search_users` matches the cached member directory.
 
 A reply is `send_message` with `thread_ts`. Tool names use `snake_case` (some clients reject dots).
+Read tools return messages as Slack sends them plus a `mentions` map (`U…` → display name).
+`read_file` returns text content up to 512 KiB; `upload_file` takes text or base64 up to 50 MiB.
 
 ### Extras
 
-- **Full mrkdwn and Block Kit** **[done]**: `text` is passed as mrkdwn; `blocks` is passed through
-  as JSON and validated by Slack. Text-only messages become `section` blocks (split at 3000
-  characters, at line breaks) so the footer can follow them; `text` stays the notification fallback.
-- **Forced attribution footer** **[done]**: the server appends
-  `{"type":"context","block_id":"mcp_attribution_footer","elements":[{"type":"mrkdwn","text":"*Sent using* <app>"}]}`
-  to every send and edit. A client block with that `block_id` is dropped, so it can be neither
-  spoofed nor duplicated. With the footer a message holds at most 49 client blocks. The "Sent with"
-  chip next to the author's name needs `mcp_app`, which only mcp.slack.com can set: out of scope.
-- **Mention resolution** **[done for outgoing]**: an `@handle` in `text` (outside code, not part of
-  an email or an existing `<@U…>`) becomes `<@U…>` when exactly one member has that username or
-  display name (spaces ignored, case-insensitive); otherwise it stays as written. The directory is
-  `users.list`, cached 10 minutes per token. Incoming, read tools will return `<@U…>` with a
-  `mentions` map of id → display name.
-- **Subscriptions** **[done in passthrough]** (section 8) and **webhooks** **[done]** (section 9).
+- **Full mrkdwn and Block Kit** **[done]**: `text` is mrkdwn; `blocks` is passed through as JSON and
+  validated by Slack. Text-only messages become `section` blocks (split at 3000 characters, at line
+  breaks) so the footer can follow; `text` stays the notification fallback.
+- **Forced attribution footer** **[done]**: every send, schedule and edit ends with
+  `{"type":"context","block_id":"mcp_attribution_footer","elements":[{"type":"mrkdwn","text":"*Sent using* <app>"}]}`.
+  A client block with that `block_id` is dropped, so it can be neither spoofed nor duplicated; a
+  message holds at most 49 client blocks. The "Sent with" chip needs `mcp_app`, which only
+  mcp.slack.com can set: out of scope.
+- **Mention resolution** **[done]**: an `@handle` in `text` (outside code, not part of an email or an
+  existing `<@U…>`) becomes `<@U…>` when exactly one member has that username or display name;
+  otherwise it stays as written. Directory: `users.list`, cached 10 minutes per token.
+- **Subscriptions** **[done]** (section 8), **webhooks** **[done]** (section 9).
 
 ## 2. Modes
 
 Both run in one process; the bearer token decides.
 
-|            | Passthrough (bring your own tokens)                                                                                                                                    | Hosted [stub]                                               |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Credential | `Authorization: Bearer xoxp-…` (also `xoxe.xoxp-…`), optional `X-Slack-App-Token: xapp-…`                                                                              | Better Auth access token from the MCP OAuth flow            |
-| Stored     | nothing but webhooks the client creates, removed with its last subscription (below)                                                                                    | user, encrypted Slack token, subscriptions, inbox, webhooks |
-| Events     | only while subscribed; idle subscriptions end after `ttl_minutes` (default 60, max 1440); Socket Mode with the client's app token                                      | durable; per configured app (Socket Mode, HTTP, or none)    |
-| Delivery   | MCP notifications, resource reads, webhooks                                                                                                                            | MCP notifications, inbox replay, webhooks                   |
-| Limits     | per token and per client IP: requests/s **[done]**; subscriptions per token **[done]**; one shared Socket Mode connection per app token **[done]**; sessions per token | per user                                                    |
-| Admission  | `passthrough.allowedApps` (by `auth.test` `app_id`; empty allows any) **[done]**                                                                                       | the configured apps                                         |
+|            | Passthrough (bring your own tokens)                                                                        | Hosted **[done]**                                                |
+| ---------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Credential | `Authorization: Bearer xoxp-…` (also `xoxe.xoxp-…`), optional `X-Slack-App-Token: xapp-…`                  | Better Auth access token from the MCP OAuth flow (Slack sign-in) |
+| Stored     | no credentials; subscriptions (ending on idle and on restart) and webhooks                                 | user, sealed Slack token, durable subscriptions, inbox, webhooks |
+| Events     | the client's app token (Socket Mode) while subscribed, or the server's own feed when the app is configured | the server's own feed per configured app (Socket Mode or HTTP)   |
+| Limits     | per token and per IP: requests/s; subscriptions per identity; one Socket Mode connection per app token     | subscriptions per identity                                       |
+| Admission  | `passthrough.allowedApps` (by `auth.test` `app_id`; empty allows any)                                      | the configured apps                                              |
 
-**Passthrough webhooks (deviation from "stores nothing")**: webhooks need a durable queue and an
-encrypted secret, so a passthrough client's webhooks are SQLite rows owned by `token:<sha256 of the
-user token>`. They are deleted once their owner has had no live subscription for an hour, which
-keeps them tied to the session rather than stored for good.
+**Ownership**: subscriptions and webhooks belong to the Slack identity
+`slack:<team_id>:<user_id>:<app_id>` (`ownerKey`), not to a token, so the same person with a new
+token, or signed in through hosted mode, keeps them.
+
+**Webhook delivery in passthrough mode**: webhooks are regular, long-lived rows in every mode, but
+a passthrough server holds no credentials. A webhook fed by passthrough subscriptions receives
+events only while a session of its owner with an app token is connected (or while the app's
+events reach the server through its own configured feed). Always-on delivery needs hosted mode:
+stored credentials and a server-held socket. `webhooks_create` says so in its description and its
+`delivery` field.
 
 ## 3. Configuration
 
@@ -68,15 +73,11 @@ Server settings live in one YAML file named by `SLACK_MCP_CONFIG` (default `conf
 | `!env? NAME`  | optional: missing removes the key (allowed only where the field is optional)               |
 | `!file /path` | the file's contents, one trailing newline removed (Kubernetes secret mounts)               |
 
-Loading **[done]** (`packages/server/src/config`):
-
-1. Parse YAML; the tags produce `SecretRef = Env{name, optional} | File{path}` values.
-2. Decode against the schema built with `SecretRef` secrets. Errors can only quote references, never values.
-3. Resolve every reference through `Config` (env) and `FileSystem` (files).
-4. Decode again with `Schema.RedactedFromValue`: the running config only holds `Redacted` secrets.
+Loading **[done]**: parse YAML (tags → `SecretRef`), validate with references in place (errors can
+only quote references), resolve through `Config`/`FileSystem`, decode again into `Redacted`.
 
 ```yaml
-server: { publicUrl, host, port, database, slackApiUrl, encryptionKey: !env? SLACK_MCP_ENCRYPTION_KEY }
+server: { publicUrl, host, port, database, slackApiUrl, slackAuthorizeUrl, encryptionKey: !env X, authSecret: !env Y }
 apps:
   - id: A0CPGBNNY10
     name: Агєнтура Тараса
@@ -85,122 +86,99 @@ apps:
     userScopes: [...] # users:read and users:read.email are always added
     events: { _tag: SocketMode, appToken: !file /run/secrets/agentura-xapp } # | { _tag: Http, signingSecret } | { _tag: None }
     attribution: { footer: "*Sent using* {appName}" }
-passthrough:
-  { enabled: true, allowedApps: [], limits: { requestsPerSecond, maxSockets, maxSubscriptions, maxSessions } }
+passthrough: { enabled, allowedApps, limits: { requestsPerSecond, maxSockets, maxSubscriptions, maxSessions } }
+subscriptions: { backfillDays: 7 }
 webhooks:
   { egress: { allow: [{ cidr | host, allowHttp }] }, retry: { maxAttempts, initialDelaySeconds, deactivateAfter } }
 ```
 
-`server.encryptionKey` (32 bytes, base64) is required for webhooks; without it `webhooks_create`
-fails. `server.slackApiUrl` exists to run the server against a local fake Slack.
+`encryptionKey` (32 bytes, base64) is required for webhooks and hosted mode; `authSecret` (32+
+random bytes) enables hosted mode together with at least one app. `slackApiUrl` and
+`slackAuthorizeUrl` exist to run against a local fake Slack.
 
 ## 4. Domain model
 
-- **SlackApp** (tenant): `id` (app id), name, client credentials, `EventTransport =
-  SocketMode{appToken} | Http{signingSecret} | None`, `AttributionPolicy{footer}`.
-- **Workspace**: `teamId`, `enterpriseId`.
-- **SlackIdentity**: `teamId`, `userId`, `enterpriseId`, `appId`, `appName` (from `auth.test` or OAuth).
-- **Principal** **[done]**: `Passthrough{identity, userToken, appToken?, tokenKey}` |
-  `HostedUser{identity, userId}`. `ownerKey(principal)` is `token:<sha256>` or `user:<id>`: what
-  subscriptions and webhooks belong to, so a token is never a key or a log field.
-- **Credential** **[done]** (`@slack-mcp/slack/credential`): `UserToken | BotToken | AppToken |
-  ClientSecret`, with `authorize(credential)` as an exhaustive request transform (bearer, or HTTP
-  Basic for `oauth.v2.access`).
-- **Subscription** **[done in passthrough]**: `target = Channel{channel} | Thread{channel, threadTs}
-  | Mentions | DirectMessages | AddressedToMe`, `filters{includeOwn}`, `sinks{mcp, webhookId}`,
-  `status = Active | Ended{Expired | Unsubscribed | FeedFailed}`, idle lifetime, and for
-  `AddressedToMe` a thread memory (below).
-- **SlackEvent** **[done]**: decoded subset: `message` (incl. `message_changed`/`message_deleted`
-  subtypes), `reaction_added`/`reaction_removed`, `app_mention`, `member_joined_channel`, inside an
-  `EventCallback{event_id, team_id, api_app_id, authorizations, event_context}`. Other types are dropped.
-- **Inbox**: per-subscription queue of `DeliveredEvent{eventId, eventTime, teamId, event}`.
-- **Webhook** **[done]**: `id`, `owner`, `url`, `format = StandardWebhooks | GitHub`, sealed secret,
-  `active`, `consecutiveFailures`.
-- **WebhookDelivery** **[done]**: `(webhookId, eventId)` unique, `status = Pending | Succeeded |
-  Dead`, `attempts`, `nextAttemptAt`, and an attempt log (`outcome = Delivered | Rejected |
-  Unreachable | Blocked`, HTTP status, duration).
-- **OutgoingMessage** **[done]**: `text? + blocks?` → `AttributedMessage` (footer last).
+- **SlackApp** (tenant): `id`, name, client credentials, `EventTransport = SocketMode{appToken} |
+  Http{signingSecret} | None`, `AttributionPolicy{footer}`.
+- **SlackIdentity**: `teamId`, `userId`, `enterpriseId`, `appId`, `appName`.
+- **Principal**: `Passthrough{identity, userToken, appToken?, tokenKey}` | `HostedUser{identity,
+  userId}` (Better Auth user). `ownerKey` is the identity (section 2); `tokenKey` (SHA-256) keys rate
+  limits only.
+- **Credential** (`@slack-mcp/slack/credential`): `UserToken | BotToken | AppToken | ClientSecret`,
+  `authorize(credential)` as one exhaustive request transform.
+- **Installation** (hosted): Better Auth user → app, team, Slack user, scopes, sealed token (and
+  refresh token), expiry.
+- **Subscription**: `mode = Passthrough | Hosted`, `target = Channel | Thread | Mentions |
+  DirectMessages | AddressedToMe`, `filters{includeOwn}`, `sinks{mcp, webhookId}`, `status = Active |
+  Ended{Expired | Unsubscribed | FeedFailed | Restarted}`, idle lifetime (passthrough, optional in
+  hosted), thread memory (`AddressedToMe`), read cursor.
+- **SlackEvent**: `message` (incl. `message_changed`/`message_deleted`), `reaction_added`/`_removed`,
+  `app_mention`, `member_joined_channel`, inside `EventCallback{event_id, team_id, api_app_id,
+  authorizations, event_context}`. Other types are dropped.
+- **Inbox**: per-subscription numbered events (`seq` is the cursor of resource reads, `events/poll`
+  and `events/stream`).
+- **Webhook**, **WebhookDelivery**, attempt log (section 9). **OutgoingMessage** → footer last.
 
 ## 5. Layout
 
 ```
 packages/
   slack/                     @slack-mcp/slack: the Slack client, no server knowledge (lint-enforced)
-    codegen/                 generator: SDK declarations → Effect Schemas (generate.ts, model.ts, emit.ts, overrides.ts)
-    src/web/**               generated: schemas.ts, one module per method family, index.ts — do not edit
-    src/endpoint.ts          Endpoint.make / execute: form encoding, ok:false → typed errors
-    src/error.ts             SlackUnauthorized | Forbidden | NotFound | InvalidRequest | RateLimited | ServerError | Refused | UnexpectedStatus
-    src/credential.ts        Credential union + authorize
-    src/SlackClient(Live).ts the transport: HttpClient + base url + credential
-    src/rate-limit.ts        opt-in retryRateLimited (honours Retry-After)
-    src/socket-mode.ts       Socket Mode over effect/socket
+    codegen/                 SDK declarations → Effect Schemas; overrides.ts lists the 26 emitted methods
+    src/web/**               generated — do not edit
+    src/endpoint.ts, error.ts, credential.ts, SlackClient(Live).ts, rate-limit.ts, socket-mode.ts
   server/                    @slack-mcp/server
-    src/config/              YAML + secret tags, schema, ServerConfig service
-    src/auth/                Principal, PassthroughAuth(Live), hosted identity (email, scopes); hosted: Auth, SlackOAuth [stub]
-    src/http/                PrincipalMiddleware (401/403/429/502 before MCP), routes (health, secret claims)
-    src/mcp/                 tool contracts, ToolsLive, subscription resource, McpLive
-    src/events/              SlackEvent schemas, routing (subscription.ts), EventSource(Live), EventAuthorizations(Live)
-    src/subscriptions/       Subscriptions(Live): registry, dedupe, fan-out, inbox, sinks, ending
-    src/mentions/            @handle rewriting, MemberDirectory(Live)
-    src/attribution/         footer injection
-    src/signing/             HMAC: Standard Webhooks, GitHub, Slack request verification
-    src/crypto/              SecretBox(Live): AES-256-GCM at rest
-    src/webhook/             egress policy and pinned transport, Webhooks(Live), delivery state machine, DeliveryWorker
-    src/storage/             the only importer of effect/sql (lint-enforced): SqlLive, migrations, WebhookStore(Live)
-    src/runtime.ts, main.ts  composition
-patches/                     pnpm patchedDependencies (effect, @effect/sql-sqlite-node), section 11
+    src/config/              YAML + secret tags, schema, ServerConfig
+    src/auth/                Principal, PassthroughAuth, HostedAuth (Better Auth), UserTokens, hosted identity
+                             better-auth.ts: platform seam (node:sqlite for Kysely), slack-sign-in plugin
+    src/http/                PrincipalMiddleware, routes (health, secret claims, Events API), hosted-routes
+    src/mcp/                 McpLive, SubscriptionEvents (resource + Events extension), tools/*
+    src/events/              SlackEvent, routing, backfill, EventSource, EventAuthorizations
+    src/subscriptions/       Subscriptions(Live): feeds, dedupe, fan-out, routing, sinks, ending, sweep
+    src/mentions/            @handle rewriting, MemberDirectory
+    src/attribution/, src/signing/, src/crypto/ (SecretBox), src/webhook/ (egress, delivery, worker)
+    src/storage/             the only importer of effect/sql: SqlLive, migrations, Webhook/Subscription/Installation stores
+patches/                     effect, @effect/sql-sqlite-node (section 11)
 ```
 
-Platform seams (`node:*` allowed, listed in `vite.config.ts`): `main.ts` (`createServer`) and
-`webhook/egress-transport.ts` (`node:dns` + undici, section 9).
+Platform seams (listed in `vite.config.ts`): `main.ts` (`createServer`),
+`webhook/egress-transport.ts` (`node:dns` + undici), `auth/better-auth.ts` (`node:sqlite`).
 
 ### Slack client codegen **[done]**
 
-Ported approach, own implementation. `codegen/generate.ts` loads the installed `@slack/web-api`
-declarations and its `@slack/types` through `FileSystem`, compiles them with the TypeScript 6
-compiler API on an in-memory host, walks the `Methods` class (325 methods), and emits Effect
-Schemas for the methods listed in `overrides.ts` (now 9; `"all"` emits every one):
-
-- each SDK named type becomes one schema; cycles are cut to `Schema.Json`;
-- unions of object types merge into one struct (fields optional unless required in every member):
-  requests stay permissive, Slack validates them, and responses never fail on a branch choice;
-- `required` overrides mark response fields Slack always sends (the SDK marks all optional);
-- `opaque`/`opaqueFields` keep Block Kit, attachments, files, and other rich subtrees as JSON;
-- `token` is dropped from payloads (the transport authenticates);
-- `pnpm generate` writes, `check:generated` (part of lint) fails on drift.
-
-Requests are `application/x-www-form-urlencoded` with structured fields as JSON text, as Slack's
-SDK sends them. `ok: false` answers become tagged errors by code; HTTP 429 becomes
-`SlackRateLimited{retryAfterMillis}`.
+`codegen/generate.ts` compiles the installed `@slack/web-api` declarations with the TypeScript 6
+compiler API on an in-memory host, walks the `Methods` class (325 methods) and emits Effect
+Schemas for the methods in `overrides.ts` (`"all"` emits every one). Named SDK types become
+schemas (cycles cut to JSON); unions of objects merge into one permissive struct; `required`
+overrides mark fields Slack always sends; `opaque`/`opaqueFields` keep Block Kit, attachments,
+files and other rich subtrees as JSON; `token` is dropped from payloads. `pnpm generate` writes,
+`check:generated` (in lint) fails on drift. Requests are form-encoded with structured fields as JSON
+text; `ok: false` becomes a tagged error by code; 429 becomes `SlackRateLimited{retryAfterMillis}`.
 
 ## 6. MCP server
 
-Effect's `effect/ai/McpServer`, Streamable HTTP at `/mcp` (`layerHttp`), protocols
-`2026-07-28`, `2025-11-25`, `2025-06-18`, `2025-03-26` **[done]**. Tool handlers declare
-`CurrentPrincipal` as a request dependency; `PrincipalMiddleware` (an `HttpRouter` middleware)
-provides it, so authentication failures are HTTP answers with `WWW-Authenticate`, which MCP clients
-need to start OAuth discovery. Tool failures are `ToolFailure{message, code}` results with Slack's
-error code (`channel_not_found`, `missing_scope`) or the server's reason; they never contain
-tokens, secrets, or payloads.
+Effect's `McpServer`, Streamable HTTP at `/mcp`, protocols `2026-07-28`, `2025-11-25`,
+`2025-06-18`, `2025-03-26`. Tool handlers read `CurrentPrincipal`, which `PrincipalMiddleware` (an
+`HttpRouter` middleware) provides, so authentication failures are HTTP answers with
+`WWW-Authenticate` for OAuth discovery. Tool failures are `ToolFailure{message, code}` with Slack's
+error code or the server's reason, never tokens, secrets or payloads.
 
-Tools **[done]**: `send_message`, `subscribe`, `list_subscriptions`, `unsubscribe`,
-`webhooks_create`, `webhooks_list`, `webhooks_delete`, `webhooks_test`, `webhooks_deliveries`,
-`webhooks_rotate_secret`.
-
-Resources **[done]**: `slack://subscriptions/{id}` returns the subscription (with its status and
-end reason) and the events since the last read, and extends an active subscription; only its owner
-can read it.
+Tools **[done]**: the parity set (section 1), `subscribe`, `list_subscriptions`, `unsubscribe`, and
+`webhooks_create|list|delete|test|deliveries|rotate_secret`. Each area is its own toolkit
+(`mcp/tools/*.ts`); Slack calls go through `SlackCalls`, which picks the principal's token.
 
 ### Pushing to clients **[done]**
 
-- `2026-07-28`: `subscriptions/listen` with the subscription URIs (Effect, unchanged).
-- `2025-03-26` … `2025-11-25` (sessionful): `resources/subscribe` to the URI, then a standalone
-  `GET /mcp` SSE stream with `Mcp-Session-Id` carries `notifications/resources/updated` (and list
-  changes). Effect's HTTP transport had neither, so `patches/effect@4.2.1.patch` adds them
-  (section 11).
+| Client                                        | Mechanism                                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `2026-07-28`                                  | `subscriptions/listen` on `slack://subscriptions/{id}` (Effect)                         |
+| `2026-07-28` with the Events extension        | event `slack.subscription {subscription_id}`: `events/poll` and `events/stream` (patch) |
+| `2025-03-26` … `2025-11-25` (sessionful HTTP) | `resources/subscribe`, then the standalone `GET /mcp` SSE stream (patch)                |
+| any                                           | `resources/read` of the URI; webhooks                                                   |
 
-The same notification fires when a subscription ends; reading it then shows `status: "Ended"` and
-`endedReason`.
+**Session binding** **[done]**: an HTTP session belongs to the Slack identity that opened it
+(`McpServer.HttpSessionOwner`, set by the middleware). POST, GET SSE and DELETE with another
+identity's credentials get the same 404 as an unknown session.
 
 ## 7. Auth flows
 
@@ -212,200 +190,156 @@ client ──POST /mcp, Bearer xoxp, [X-Slack-App-Token]──▶ PrincipalMiddl
   ├─ RateLimiter: token key, client IP (token bucket) ──▶ 429 + Retry-After
   ├─ auth.test (cached 5 min; refusals 30 s) ───────────▶ 401 invalid_token | 502
   ├─ allowedApps vs app_id ─────────────────────────────▶ 403
-  └─ CurrentPrincipal = Passthrough{…} ──▶ McpServer ──▶ tools run with the user's token
+  └─ CurrentPrincipal = Passthrough{…}, session owner = identity ──▶ McpServer
 ```
 
-### Hosted [stub]
+### Hosted **[done]**
 
-Better Auth with `@better-auth/oauth-provider`, `@better-auth/mcp` and `@better-auth/cimd`, on
-Kysely's `NodeSqliteDialect` over the same SQLite file (shape of the deployer's `AuthLive`).
-Slack OAuth is the only login: no passwords, no email sign-up. Done so far: the generated
-`oauth.v2.access`, the `ClientSecret` credential, the identity helpers (sign-in scopes always add
-`users:read` and `users:read.email`; the account email is the Slack address, else
-`<user>@<team>.slack.invalid`), storage and encryption.
-
-```
-1. client → POST /mcp (no token) → 401, WWW-Authenticate: resource_metadata=…/.well-known/oauth-protected-resource
-2. client → metadata → Better Auth authorization server; registers (DCR or CIMD); opens /authorize
-3. Better Auth: no session → loginPage /login?app=<appId>
-4. /login → 302 https://slack.com/oauth/v2/authorize?client_id&user_scope=<signInScopes>&state=<nonce>&redirect_uri=<publicUrl>/oauth/slack/callback
-   (state row: nonce, app id, Better Auth continuation, expiry 10 min)
-5. Slack → /oauth/slack/callback?code&state → oauth.v2.access (ClientSecret credential)
-   → authed_user{id, access_token, scope, refresh_token?, expires_in?}, team{id}, enterprise?
-   → users.info for the email (accountEmail)
-6. find or create the Better Auth user linked to account (providerId "slack:<appId>", accountId "<team>:<user>");
-   store the user token AES-GCM encrypted; create the Better Auth session; continue to consent
-7. Better Auth consent → code → client exchanges for an access token (scope "mcp")
-8. POST /mcp with that token → requireMcpAuth → HostedUser → decrypt the Slack token per call
-```
-
-Rotating tokens (`xoxe.`) are refreshed with `oauth.v2.access` (`grant_type=refresh_token`) when
-`expires_in` says so. Revocation (`tokens_revoked`, `app_uninstalled` events) deletes the stored token.
-
-## 8. Event pipeline
+Better Auth (`@better-auth/oauth-provider` via `mcp()`, `@better-auth/cimd`, `jwt()`) on Kysely's
+`NodeSqliteDialect` over the same SQLite file; Better Auth migrates its own tables at startup.
+Slack OAuth is the only sign-in (no passwords, no email sign-up): the `slack-sign-in` plugin
+endpoint (server-only) finds the account `slack:<app id>` / `<team>:<user>`, else links a user with
+the same Slack-reported email, else creates one, then starts the session.
 
 ```
-EventSource (one per feed) ─▶ decode EventCallback ─▶ dedupe(event_id) ─▶ authorize ─▶ route ─▶ sinks
-  SocketMode{appToken} [done]                       (10k ids in memory)  (fan-out)    (memory)  ├─ inbox + ResourceUpdated [done]
-  Http{appId}          [stub]                                                                    └─ webhook queue [done]
+1. client → POST /mcp (no token) → 401, WWW-Authenticate: resource_metadata=…/.well-known/oauth-protected-resource/mcp
+2. client → metadata → registers (DCR, or CIMD) → GET /api/auth/oauth2/authorize (PKCE, resource=<publicUrl>/mcp)
+3. no session → 302 /login?<signed authorization query>
+4. /login stores sha256(state) → {app, signed query} (10 min) → 302 slack.com/oauth/v2/authorize?client_id&user_scope=<app scopes + users:read,users:read.email>&state&redirect_uri
+5. /oauth/slack/callback → oauth.v2.access (client id + secret) → authed_user token → users.info (email, name, image)
+6. slack-sign-in with the signed query: session cookie set, the OAuth provider resumes the authorization → /consent
+7. /consent (server-rendered, escaped) → POST /consent → oauth2/consent → client redirect with code
+8. client → POST /api/auth/oauth2/token → JWT access token (scope mcp, audience <publicUrl>/mcp)
+9. POST /mcp → requireMcpAuth (signature, issuer, audience, expiry, scope) → latest installation of the
+   user → HostedUser → the sealed Slack token, opened per call
 ```
 
-- **Socket Mode** **[done]** (`@slack-mcp/slack/socket-mode`): `apps.connections.open` with the
-  app token → WebSocket (`effect/socket`) → ack every envelope (`{envelope_id}`) before handing it
-  on → end on `disconnect` → reopen; transport failures retry with exponential backoff capped at
-  30 s; Slack refusing the token ends the feed and its subscriptions (`FeedFailed`).
-- **HTTP** [stub]: `POST /slack/events/:appId`, verify `X-Slack-Signature` (HMAC-SHA256 of
-  `v0:ts:body`, 5-minute window, `Mac.verify`) **[done in signing]**, answer `url_verification`,
-  publish to the app's feed. Socket Mode and HTTP are exclusive per app.
-- **Fan-out by authorization** **[done]**: Slack lists one installation in `authorizations`. When a
-  subscriber on the feed is not listed, `apps.event.authorizations.list` (app token,
-  `authorizations:read`) fetches all of them for the event's `event_context`, cached 5 minutes per
-  token and context. An event reaches only subscribers authorized for it; a failed lookup delivers
-  to the listed ones only.
-- **Routing** **[done]**: `route(target, filters, viewer, memory, event)`. Threads match the
-  parent, replies, their edits and deletions, and reactions to the parent. `AddressedToMe` matches
-  DMs, mentions, reactions to the subscriber's messages, and replies in threads the subscriber
-  posted or was mentioned in since subscribing (500 threads remembered, oldest forgotten). The
-  subscriber's own events are skipped unless `includeOwn`.
-- **Sinks** **[done]**: `mcp` buffers events (200 per passthrough subscription, oldest dropped and
-  counted) and sends `notifications/resources/updated`; `webhookId` queues `slack.<event type>`
-  deliveries.
-- **Ending** **[done]**: unsubscribe, idle expiry, or a failed feed ends a subscription. It stays
-  readable for an hour as `Ended` with its reason, its URI gets an update notification, and its
-  webhook gets `subscription.ended`.
-- **Durable (hosted)**: the same routing over SQLite (`subscription`, `inbox_event`,
-  `processed_event`), inbox replayed on `subscriptions/listen` or read; 1000 events and 24 h per
-  subscription.
+The account email is the Slack address when the workspace shares it, else
+`<user>@<team>.slack.invalid`. The user token is sealed with `SecretBox`, bound to
+`installation:token:<app>:<team>:<user>`. Not yet: refreshing rotating (`xoxe.`) tokens before they
+expire, and deleting installations on `tokens_revoked`/`app_uninstalled`.
+
+## 8. Event pipeline **[done]**
+
+```
+feeds ─▶ decode EventCallback ─▶ dedupe (processed_event, 24 h) ─▶ candidates ─▶ authorize ─▶ route ─▶ sinks
+  app:<id>   server-held, per configured app: Socket Mode (app token) or HTTP (/slack/events/:appId)
+  client:<h> a passthrough client's app token, while its subscriptions live
+```
+
+- **Socket Mode**: `apps.connections.open` → WebSocket → ack every envelope → reconnect on
+  `disconnect`, backoff capped at 30 s; a refused token ends the client feed and its subscriptions
+  (`FeedFailed`); server-held feeds restart every 30 s.
+- **HTTP Events API**: `POST /slack/events/:appId` for apps with `events: { _tag: Http }`; verifies
+  `X-Slack-Signature` (HMAC-SHA256 of `v0:ts:body`, 5-minute window, constant-time `Mac.verify`),
+  answers `url_verification`, publishes callbacks to the app's feed. Unsigned or stale → 401.
+- **Candidates**: active subscriptions of the event's app and team (passthrough subscriptions whose
+  `auth.test` reported no app id are matched by their feed).
+- **Fan-out by authorization**: Slack lists one installation in `authorizations`; when a candidate's
+  user is not listed, `apps.event.authorizations.list` (feed's app token, `authorizations:read`)
+  fetches all of them for the `event_context`, cached 5 minutes. A failed lookup, or a feed without
+  an app token (HTTP), delivers to the listed users only.
+- **Routing**: `route(target, filters, viewer, memory, event)`; `AddressedToMe` matches DMs, mentions,
+  reactions to the subscriber's messages, and replies in threads they posted or were mentioned in
+  (500 remembered). **Backfill**: at subscribe time, `search.messages "from:<@me> after:<date>"`
+  (`subscriptions.backfillDays`, default 7, up to 300 messages) seeds the threads; without
+  `search:read` it starts empty.
+- **Sinks**: `mcp` appends to the inbox (1000 per subscription, 24 h), notifies the URI, and feeds
+  live Events-extension streams; `webhookId` queues `slack.<type>` deliveries.
+- **Ending**: unsubscribe, idle expiry (passthrough), feed failure, or a restart (passthrough
+  subscriptions cannot be fed again without the client's token). An ended subscription stays
+  readable for an hour with its reason, notifies its URI, ends its streams, and sends
+  `subscription.ended` to its webhook.
 
 ## 9. Webhooks **[done]**
 
-Tools: `webhooks_create {url, format?}` → `{webhook, secret_claim_url, claim_expires_at}`,
-`webhooks_list`, `webhooks_delete`, `webhooks_test` (queues `webhook.test`),
-`webhooks_deliveries {webhook_id, limit?}` (deliveries with every attempt),
-`webhooks_rotate_secret`. A subscription points at a webhook with `subscribe {…, webhook_id}`.
+Tools: `webhooks_create {url, format?}` → `{webhook, secret_claim_url, claim_expires_at, delivery}`,
+`webhooks_list`, `webhooks_delete`, `webhooks_test`, `webhooks_deliveries`, `webhooks_rotate_secret`.
+A subscription points at one with `subscribe {…, webhook_id}`.
 
-**Secret handling**: the server generates `whsec_` + 32 random bytes, seals it (AES-GCM, bound to
-`webhook:secret:<id>`), and never returns it in a tool result. Tools return a claim URL
-(`{publicUrl}/webhooks/{id}/secret?claim=<nonce>`, 15 minutes, single use; only the nonce's
-SHA-256 is stored). Opening it shows the secret once with `cache-control: no-store`; a second open
-answers 410. Rotation issues a new secret and claim.
+- **Secret**: `whsec_` + 32 random bytes, sealed (`webhook:secret:<id>`), never in a tool result. A
+  one-time claim URL (`/webhooks/{id}/secret?claim=<nonce>`, 15 minutes, only the nonce's hash
+  stored) shows it once (`cache-control: no-store`); a second open answers 410.
+- **Body**: `{"type", "timestamp", "data"}`; `slack.*` carry `{subscriptionId, eventId, eventTime,
+  teamId, event}`, `subscription.ended` carries `{subscriptionId, reason}`.
+- **Formats** (tested against each spec's vectors): Standard Webhooks (`webhook-id` = event id,
+  `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC>`), or GitHub (`X-Hub-Signature-256`,
+  `X-GitHub-Event`, `X-GitHub-Delivery`).
+- **Delivery**: SQLite queue, unique `(webhook_id, event_id)`; a worker reads due rows every second,
+  signs at send time, POSTs with a 10 s timeout, and applies the tested state machine: 2xx succeeds
+  and resets the failure count; other answers and network errors retry after
+  `initialDelaySeconds · 2^(n−1)` (capped at an hour) until `maxAttempts`; an egress refusal or an
+  unreadable secret dies at once; 410, or `deactivateAfter` consecutive failures, deactivates the
+  webhook and kills its queue. Every attempt is logged (outcome, status, duration).
+- **Egress / SSRF**: https unless an allow rule sets `allowHttp`; private, loopback, link-local
+  (incl. metadata), CGNAT, documentation, multicast, reserved and mapped forms refused unless an
+  allow rule matches; the connection goes to the checked address (undici `connect.lookup`), no
+  redirects; checked at creation too.
 
-**Body**: `{"type", "timestamp", "data"}` (Standard Webhooks' envelope). `slack.*` events carry
-`{subscriptionId, eventId, eventTime, teamId, event}`; `subscription.ended` carries
-`{subscriptionId, reason}`.
-
-**Formats** (signing tested against each spec's vectors):
-
-- Standard Webhooks (default): `webhook-id` (= event id, so retries and duplicate routes share it),
-  `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC-SHA256(secret bytes, id.timestamp.body)>`.
-- GitHub: `X-Hub-Signature-256: sha256=<hex HMAC>`, `X-GitHub-Event: <type>`,
-  `X-GitHub-Delivery: <delivery id>`.
-
-**Delivery**: an SQLite queue. Publishing inserts `(webhook_id, event_id)` (unique: a redelivered
-event or a second matching subscription is one delivery). A worker reads due rows every second
-(20 at a time, 4 in parallel), signs at send time, POSTs with a 10 s timeout, and applies the
-delivery state machine (`webhook/delivery.ts`, tested):
-
-- 2xx: `Succeeded`; the webhook's consecutive-failure count resets.
-- other status or network failure: retry after `initialDelaySeconds · 2^(attempt−1)`, capped at an
-  hour, until `maxAttempts`, then `Dead`.
-- egress refusal or an unreadable secret: `Dead` at once (a retry cannot help).
-- 410 Gone, or `deactivateAfter` consecutive failed attempts: the webhook is deactivated and its
-  pending deliveries die.
-
-Every attempt is logged (outcome, status, duration, never the body).
-
-**Egress / SSRF** **[done]**:
-
-1. https only unless an `egress.allow` rule matching the host or address sets `allowHttp`.
-2. Resolve DNS; an address that is private, loopback, link-local (including `169.254.169.254` and
-   `fd00:ec2::254`), CGNAT, documentation, multicast, reserved, or an IPv4-mapped/NAT64 form of
-   these is refused unless an allow rule matches. The first allowed address is used.
-3. Connect to that address: undici's `connect.lookup` answers it, TLS SNI and `Host` stay the
-   hostname, so a second DNS answer cannot redirect the request (`webhook/egress-transport.ts`).
-4. No redirects are followed. Creation checks the target too, so a refused URL fails `webhooks_create`.
-
-## 10. Storage
+## 10. Storage **[done]**
 
 SQLite via `effect/sql` + `@effect/sql-sqlite-node` + `Migrator`, one file on a PVC; Better Auth
-will use the same file through Kysely (WAL). Only `src/storage` imports `effect/sql`.
+uses the same file through Kysely (WAL) and migrates its own tables. Only `src/storage` imports
+`effect/sql`.
 
-| Table                  | Status   | Columns (abridged)                                                                                                                                   |
-| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `webhook`              | **done** | `id`, `owner`, `url`, `format`, `secret` (sealed), `active`, `consecutive_failures`, `created_at`                                                    |
-| `webhook_secret_claim` | **done** | `nonce_hash` PK, `webhook_id`, `expires_at`                                                                                                          |
-| `webhook_delivery`     | **done** | `id`, `webhook_id`, `event_id`, `event_type`, `payload`, `status`, `attempts`, `next_attempt_at`; unique `(webhook_id, event_id)`; index on due rows |
-| `webhook_attempt`      | **done** | `delivery_id`, `attempt`, `at`, `outcome`, `status`, `duration_ms`                                                                                   |
-| Better Auth            |          | `user`, `session`, `account`, `verification`, `jwks`, `oauth_client`, `oauth_access_token`, `oauth_consent`                                          |
-| `slack_oauth_state`    |          | `state` PK, `app_id`, `continuation`, `expires_at`                                                                                                   |
-| `slack_installation`   |          | `user_id`, `app_id`, `team_id`, `enterprise_id`, `slack_user_id`, `scopes`, `token` / `refresh_token` (sealed), `expires_at`                         |
-| `subscription`         |          | `id`, `owner`, `app_id`, `target`, `filters`, `sinks`, `status`, `expires_at`                                                                        |
-| `inbox_event`          |          | `subscription_id`, `event_id`, `event`, `received_at`; pruned to 24 h and 1000 per subscription                                                      |
-| `processed_event`      |          | `event_id` PK, `received_at` (dedupe window 24 h)                                                                                                    |
+| Table                                     | Columns (abridged)                                                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhook`, `webhook_secret_claim`         | owner, url, format, sealed secret, active, consecutive failures; claim nonce hash and expiry                                                  |
+| `webhook_delivery`, `webhook_attempt`     | unique `(webhook_id, event_id)`, status, attempts, next attempt; outcome, status, duration per attempt                                        |
+| `subscription`                            | owner, mode, app/team/user, target, filters, sinks, status, end reason, lifetime, expiry, memory, read cursor, next seq                       |
+| `inbox_event`, `processed_event`          | `(subscription_id, seq)`, event id, event JSON, received at; event ids seen in the last 24 h                                                  |
+| `slack_installation`, `slack_oauth_state` | `(app_id, team_id, slack_user_id)` → Better Auth user, scopes, sealed token and refresh token, expiry; state hash → app, signed query, expiry |
+| Better Auth                               | `user`, `session`, `account`, `verification`, `jwks`, `oauthClient`, `oauthAccessToken`, `oauthRefreshToken`, `oauthConsent`, …               |
 
-**At rest** **[done]**: `SecretBox`, AES-256-GCM (`effect/crypto/Aead`), key `server.encryptionKey`
-(base64, 32 bytes), random 96-bit nonce per value, AAD = the value's context (`webhook:secret:<id>`),
-stored as `v1:<nonce>:<ciphertext>` so the key can rotate. A malformed key fails startup.
+**At rest**: `SecretBox`, AES-256-GCM, key `server.encryptionKey`, random nonce per value, AAD = the
+value's context, stored as `v1:<nonce>:<ciphertext>`. A malformed key fails startup.
 
 ## 11. Patched dependencies
 
-Both are pinned exactly in the catalog, with a comment, because a patch applies to one release.
+Pinned exactly in the catalog, with a comment: a patch applies to one release.
 
-- **`effect@4.2.1`** (`patches/effect@4.2.1.patch`, **candidate upstream PR**): `McpServer`'s
-  Streamable HTTP transport answered `GET /mcp` with 405 and advertised `resources.subscribe` only
-  off HTTP. The patch adds the standalone GET SSE stream for sessionful sessions (unknown session →
-  404, 15 s keep-alive comments) carrying `notifications/resources/updated` for the session's
-  `resources/subscribe` URIs and list changes, and enables `resources/subscribe` over HTTP. About 60
-  lines in `dist/ai/McpServer.js` and two in `dist/ai/internal/mcpRuntime.js`. t3code's Effect patch
-  was reviewed first: it adds the 2026-07-28 Events extension and does not cover this.
-- **`@effect/sql-sqlite-node@4.2.1`**: ported from agents-framework's 4.2.0 patch, still needed.
-  A cached statement is shared, and `runValues` set its row mode around a yield, so another fiber
-  could run it in the wrong mode. The mode is now set where the statement runs.
+- **`effect@4.2.1`** (`patches/effect@4.2.1.patch`):
+  - **MCP Events extension (SEP-3415)**, ported unchanged from
+    [pingdotgg/t3code](https://github.com/pingdotgg/t3code) `patches/effect@4.2.0.patch` (credited in
+    the patched files): `McpServer.event`/`registerEvent`, `events/list|poll|stream`, and
+    `layerEventWebhooks` (`events/subscribe`). We register `slack.subscription` with poll and stream;
+    `events/subscribe` webhooks are not enabled (our own webhooks cover it, open question 4).
+  - **Candidate upstream PR**: the standalone GET SSE stream for sessionful HTTP sessions (unknown
+    session → 404, 15 s keep-alives) carrying `notifications/resources/updated` for
+    `resources/subscribe` URIs and list changes; `resources/subscribe` enabled over HTTP.
+  - **Candidate upstream PR**: `McpServer.HttpSessionOwner`, a request-context reference recorded
+    when a session opens; later requests on the session from another owner get 404.
+- **`@effect/sql-sqlite-node@4.2.1`**: ported from agents-framework's 4.2.0 patch, still needed: a
+  cached statement's row mode is set where it runs, not around a yield.
 
 ## 12. Deployment and packaging
 
-- **Packaging** **[done]**: `vp pack` (tsdown) bundles the server and all dependencies into one
-  `packages/server/dist/server.mjs` (~4 MB) that runs with `node` alone; `pack:exe` wraps it into a
-  Node SEA single binary (`packages/server/build/server`, ~155 MB, Linux x64 in CI).
-- **Image** **[done]**: the Dockerfile builds the bundle and ships only `server.mjs` on
-  `node:26-slim`.
-- One replica (SQLite), one pod. Flux in the cluster repo: `Deployment` (1 replica, `Recreate`),
-  PVC for `/data`, `ConfigMap` with `config.yaml` at `/config`, `Secret`s mounted under
-  `/run/secrets` for `!file` and exposed as env for `!env`, `Service` + ingress with TLS.
-  Liveness/readiness: `GET /healthz`. Hosting (DNS, ingress, TLS) comes later.
-- Alchemy: DNS record for the public host and the GitHub bits (repository secrets/variables, PR
-  comments). The UI is only Better Auth's sign-in/consent pages and the Slack OAuth redirect.
+- **Packaging** **[done]**: `vp pack` bundles the server and every dependency into one
+  `dist/server.mjs` (~6.7 MB; Better Auth's lazily loaded dialects are inlined) that runs with
+  `node`; `pack:exe` wraps it into a Node SEA single binary (`build/server`, Linux x64 in CI).
+- **Image** **[done]**: the Dockerfile builds the bundle and ships only `server.mjs` on `node:26-slim`.
+- One replica (SQLite), one pod via Flux: `Deployment` (`Recreate`), PVC for `/data`, `ConfigMap`
+  with `config.yaml`, `Secret`s as files (`!file`) and env (`!env`), `GET /healthz` probes. Hosting
+  (DNS, ingress, TLS, Alchemy) comes later.
 
 ## 13. CI and release
 
-- **CI** **[done]** (`.github/workflows/ci.yml`): `mise` toolchain, `pnpm install --frozen-lockfile`,
-  `pnpm check` (format, lint, type-check via effect-tsgo, generated-client drift, tests).
-- **Nightly** **[done]**: every master push pushes `ghcr.io/<repo>:nightly` and
-  `:x.y.z-nightly.<yyyymmdd>.<sha7>`, and uploads the bundle (`.mjs`) and the Linux x64 binary as a
-  workflow artifact with the same version.
-- **PR previews** (only with the `preview` label): build `:pr-<n>`; a kustomize overlay
-  `previews/pr-<n>` committed to the cluster repo for Flux; an Alchemy `GitHubComment` keeps one
-  sticky comment with the URL. Closing the PR or removing the label deletes the overlay and the tag.
-- **Releases**: changesets. Merging changesets opens a "version packages" PR; merging it tags
-  `vX.Y.Z`; the tag builds `:X.Y.Z` and `:latest` and attaches the bundle and binaries to the release.
+- **CI** **[done]**: `mise`, `pnpm install --frozen-lockfile`, `pnpm check`.
+- **Nightly** **[done]**: master pushes publish `ghcr.io/<repo>:nightly` and
+  `:x.y.z-nightly.<yyyymmdd>.<sha7>`, plus the bundle and the Linux x64 binary as an artifact.
+- **PR previews** (with the `preview` label) and **releases** via changesets: designed, not built.
 
 ## 14. Open questions
 
-1. **`app_id` from `auth.test` for user tokens.** The allow-list relies on it. If Slack omits it
-   for `xoxp` tokens, the allow-list cannot pass any token. Fallbacks: the Socket Mode `hello`
-   frame's `connection_info.app_id` (needs the app token), or an allow-list by team.
-2. **Passthrough lifetime.** `2026-07-28` is sessionless and Effect exposes no session-end hook, so
-   passthrough subscriptions end on idle expiry, not on disconnect; per-token session caps need
-   such a hook too.
-3. **Passthrough webhooks** are stored (section 2). Acceptable, or should webhooks be hosted-only?
-4. **Session binding.** A GET SSE stream is authorized by the bearer token and keyed by
-   `Mcp-Session-Id`, not bound to the token that created the session. Notifications carry only
-   URIs (reads are owner-checked), but binding sessions to principals would close the gap; it needs
-   another small Effect hook.
-5. **`authorizations:read`.** Fan-out needs this scope on the app token. Without it, events reach
-   only the listed installation. Require it in passthrough, or document it as optional?
-6. **`AddressedToMe` warm-up.** Thread memory starts empty, so replies in threads the subscriber
-   joined before subscribing are missed until they post or are mentioned again. Backfill from
-   `search.messages from:me` at subscribe time?
-7. **Push extension.** t3code's Effect patch implements the MCP Events extension (webhook
-   callbacks registered over MCP). Worth adopting alongside our webhooks once clients use it?
+1. **`app_id` from `auth.test` for user tokens.** The passthrough allow-list and app matching rely
+   on it; without it, passthrough subscriptions are matched by their feed only.
+2. **Rotating tokens and revocation (hosted).** Refresh `xoxe.` tokens with `oauth.v2.access` before
+   expiry, and drop installations on `tokens_revoked`/`app_uninstalled`: needed before production.
+3. **Which installation acts.** A hosted user signed in through several apps acts through the most
+   recently used installation; should the MCP token pin one app?
+4. **`events/subscribe` webhooks.** The ported extension can deliver to callback URLs given over MCP,
+   but needs an `HttpClient` pinned like our egress client. Enable it, or keep our webhooks only?
+5. **Passthrough subscriptions in SQLite.** They are stored (event bodies included) until idle
+   expiry plus an hour, like hosted ones. Fine, or keep passthrough inboxes in memory?
+6. **Consent.** Every client sees the consent page once per grant; skip it for CIMD clients from
+   trusted hosts?
