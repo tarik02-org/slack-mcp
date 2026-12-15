@@ -1,22 +1,28 @@
+/**
+ * `slack-mcp`: the HTTP server (passthrough and hosted, Slack events, webhooks); `slack-mcp stdio`:
+ * one user's MCP over stdin/stdout (`stdio.ts`).
+ */
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Socket from "effect/socket/Socket";
 import { createServer } from "node:http";
 
 import { ServerConfig } from "./config/ServerConfig.ts";
-import { ServerConfigLive } from "./config/ServerConfigLive.ts";
+import { ServerConfigLive, StdioServerConfigLive } from "./config/ServerConfigLive.ts";
 import { HostedRoutesLive } from "./http/hosted-routes.ts";
 import { RoutesLive } from "./http/routes.ts";
 import { McpLive } from "./mcp/McpLive.ts";
-import { ObservabilityLive, PrometheusRoutesLive } from "./observability/ObservabilityLive.ts";
+import { ObservabilityLive, ObservabilityStdio, PrometheusRoutesLive } from "./observability/ObservabilityLive.ts";
 import { ServicesLive } from "./runtime.ts";
-
+import { StdioLive } from "./stdio.ts";
 const PlatformLive = Layer.mergeAll(
   NodeServices.layer,
   NodeCrypto.layer,
@@ -56,4 +62,22 @@ const ServerLive = HttpRouter.serve(
   Layer.provide(PlatformLive),
 );
 
-NodeRuntime.runMain(Layer.launch(ServerLive));
+const StdioServerLive = Layer.mergeAll(StdioLive, StartupLog).pipe(
+  Layer.provide(ServicesLive),
+  Layer.provide(ObservabilityStdio),
+  Layer.provideMerge(StdioServerConfigLive),
+  Layer.provide(PlatformLive),
+);
+
+const stdio = Command.make("stdio", {}, () =>
+  Layer.launch(StdioServerLive).pipe(Effect.provideService(Logger.LogToStderr, true)),
+).pipe(
+  Command.withDescription("Serve one user's MCP over stdin/stdout (tokens from SLACK_USER_TOKEN, SLACK_APP_TOKEN)."),
+);
+
+const server = Command.make("slack-mcp", {}, () => Layer.launch(ServerLive)).pipe(
+  Command.withDescription("Serve MCP over HTTP (SLACK_MCP_CONFIG names the configuration file)."),
+  Command.withSubcommands([stdio]),
+);
+
+Command.run(server, { version: "0.0.0" }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);

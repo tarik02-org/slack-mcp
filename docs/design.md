@@ -80,6 +80,20 @@ Both run in one process; the bearer token decides.
 | Limits     | per token and per IP: requests/s; subscriptions per identity; one Socket Mode connection per app token     | subscriptions per identity                                       |
 | Admission  | `passthrough.allowedApps` (by `auth.test` `app_id`; empty allows any)                                      | the configured apps                                              |
 
+**Transports** **[done]**:
+
+- **HTTP, sessionful** (default): Streamable HTTP at `/mcp`, every protocol revision, sessions,
+  pushes (`subscriptions/listen`, Events extension, `resources/subscribe` + GET SSE).
+- **HTTP, stateless** (`server.stateless: true`): `McpServer.layerHttpRequestScoped`; each POST runs
+  its own server, `2026-07-28` only, no sessions and no pushes. Subscriptions still work through
+  `events/poll`, `resources/read` and webhooks; the event feeds, delivery worker and sweep still run in
+  the process. For load balancers without stickiness; the step towards serverless (section 14).
+- **stdio** (`slack-mcp stdio`): one passthrough user per process. `SLACK_USER_TOKEN` (and
+  `SLACK_APP_TOKEN` for Socket Mode subscriptions); preferences from `SLACK_MCP_TOOLS`,
+  `SLACK_MCP_TOOLSETS`, `SLACK_MCP_READ_ONLY`, `SLACK_MCP_ATTRIBUTION`. Without `SLACK_MCP_CONFIG`
+  it runs on defaults with an in-memory database. No webhook tools (a webhook secret is claimed over
+  HTTP); logs go to stderr.
+
 **Ownership**: subscriptions and webhooks belong to the Slack identity
 `slack:<team_id>:<user_id>:<app_id>` (`ownerKey`), not to a token, so the same person with a new
 token, or signed in through hosted mode, keeps them.
@@ -428,6 +442,13 @@ Cross-checked against the brief and every later round.
   HTTP-transport apps have no app token, so their events fan out to the listed installation only.
 - **Parity**: message drafts (no public API; section 1). Search is `search.messages` filtered for the
   public-only mode, not the Real-time Search API, so no semantic search.
+- **Serverless (next, planned)**: a Workers entrypoint on `HttpRouter.toWebHandler` and
+  stateless MCP; D1 instead of `node:sqlite` (storage and Better Auth); HTTP Events API only (no
+  Socket Mode); delivery worker and sweep on Cron Triggers or Queues; pushes need Durable Objects;
+  egress reduces to the URL check (no DNS filter on Workers). Goes with splitting the server into a
+  domain package and per-runtime entrypoints (Node HTTP, stdio, Workers), and a persistence package
+  if more than one store backend lands.
+- **stdio**: preferences come from the environment only (no command-line flags); no webhook tools.
 - **Binaries**: no darwin-x64 or Windows builds; macOS binaries are ad-hoc signed, not notarized.
 - **Upstream**: the GET SSE and session-owner patches are written as candidate Effect PRs but not
   filed.

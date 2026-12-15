@@ -83,6 +83,11 @@ const make = <S extends Schema.Top>(secret: S) => {
     slackApiUrl: Schema.String.pipe(withDefault("https://slack.com/api/")),
     /** Slack's OAuth authorize page; point it at a local fake with `slackApiUrl`. */
     slackAuthorizeUrl: Schema.String.pipe(withDefault("https://slack.com/oauth/v2/authorize")),
+    /**
+     * Serve MCP request-scoped: no sessions and no server-held state between POSTs, `2026-07-28`
+     * clients only; for serverless hosts and load balancers without stickiness.
+     */
+    stateless: Schema.optionalKey(Schema.Boolean),
     /** SQLite file of hosted mode. */
     database: Schema.String.pipe(withDefault("./data/slack-mcp.sqlite")),
     /** Signs Better Auth sessions and tokens (32+ random bytes). Hosted mode needs it. */

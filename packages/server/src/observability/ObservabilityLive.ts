@@ -15,33 +15,39 @@ import * as References from "effect/References";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
 
-const loggers = {
+/** Console loggers by format; on stdio they write to stderr, as stdout carries the protocol. */
+const loggers = (stderr: boolean) => ({
   pretty: Logger.consolePretty(),
-  json: Logger.consoleJson,
-  logfmt: Logger.consoleLogFmt,
-};
+  json: stderr ? Logger.withConsoleError(Logger.formatJson) : Logger.consoleJson,
+  logfmt: stderr ? Logger.withConsoleError(Logger.formatLogFmt) : Logger.consoleLogFmt,
+});
 
-export const ObservabilityLive = Layer.unwrap(
-  Effect.gen(function* () {
-    const config = (yield* ServerConfig).observability ?? {};
-    const otlp = config.otlp;
-    return Layer.mergeAll(
-      Logger.layer([loggers[config.logFormat ?? "pretty"]]),
-      Layer.succeed(References.MinimumLogLevel, config.logLevel ?? "Info"),
-      otlp === undefined
-        ? Layer.empty
-        : Otlp.layerJson({
-            baseUrl: otlp.endpoint,
-            resource: { serviceName: otlp.serviceName ?? "slack-mcp" },
-            headers: Object.fromEntries(
-              Object.entries(otlp.headers ?? {}).map(([name, value]) => [name, Redacted.value(value)]),
-            ),
-            // Keep the console logger too; OTLP gets a copy.
-            loggerMergeWithExisting: true,
-          }),
-    );
-  }),
-);
+const observability = (options: { readonly stderr: boolean }) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const config = (yield* ServerConfig).observability ?? {};
+      const otlp = config.otlp;
+      return Layer.mergeAll(
+        Logger.layer([loggers(options.stderr)[config.logFormat ?? "pretty"]]),
+        Layer.succeed(Logger.LogToStderr, options.stderr),
+        Layer.succeed(References.MinimumLogLevel, config.logLevel ?? "Info"),
+        otlp === undefined
+          ? Layer.empty
+          : Otlp.layerJson({
+              baseUrl: otlp.endpoint,
+              resource: { serviceName: otlp.serviceName ?? "slack-mcp" },
+              headers: Object.fromEntries(
+                Object.entries(otlp.headers ?? {}).map(([name, value]) => [name, Redacted.value(value)]),
+              ),
+              // Keep the console logger too; OTLP gets a copy.
+              loggerMergeWithExisting: true,
+            }),
+      );
+    }),
+  );
+
+export const ObservabilityLive = observability({ stderr: false });
+export const ObservabilityStdio = observability({ stderr: true });
 
 const isPath = (path: string): path is `/${string}` => path.startsWith("/");
 

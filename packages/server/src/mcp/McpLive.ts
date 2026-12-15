@@ -1,7 +1,9 @@
 import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpServer from "effect/ai/McpServer";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { ServerConfig } from "../config/ServerConfig.ts";
 import { ClientPreferencesMiddleware } from "../http/ClientPreferencesMiddleware.ts";
 import { PrincipalMiddleware } from "../http/PrincipalMiddleware.ts";
 import { SubscriptionsLive } from "../subscriptions/SubscriptionsLive.ts";
@@ -18,7 +20,7 @@ import { SearchTools, SearchToolsLive } from "./tools/search.ts";
 import { SubscriptionTools, SubscriptionToolsLive } from "./tools/subscriptions.ts";
 import { WebhookTools, WebhookToolsLive } from "./tools/webhooks.ts";
 
-const Tools = Layer.mergeAll(
+const CoreTools = Layer.mergeAll(
   McpServer.toolkit(MessagingTools).pipe(Layer.provide(MessagingToolsLive)),
   McpServer.toolkit(ReadingTools).pipe(Layer.provide(ReadingToolsLive)),
   McpServer.toolkit(SearchTools).pipe(Layer.provide(SearchToolsLive)),
@@ -27,23 +29,55 @@ const Tools = Layer.mergeAll(
   McpServer.toolkit(ListTools).pipe(Layer.provide(ListToolsLive)),
   McpServer.toolkit(ConversationTools).pipe(Layer.provide(ConversationToolsLive)),
   McpServer.toolkit(SubscriptionTools).pipe(Layer.provide(SubscriptionToolsLive)),
-  McpServer.toolkit(WebhookTools).pipe(Layer.provide(WebhookToolsLive)),
-).pipe(Layer.provide(ToolVisibility.combine(ToolTelemetry).layer));
-
-const Registrations = Layer.mergeAll(Tools, SubscriptionResource, SubscriptionEvent).pipe(
-  Layer.provide(SubscriptionsLive),
 );
 
+const WebhookToolkit = McpServer.toolkit(WebhookTools).pipe(Layer.provide(WebhookToolsLive));
+
 /**
- * Streamable HTTP at `/mcp`. Pushes: `2026-07-28` `subscriptions/listen` and the Events extension;
- * earlier revisions `resources/subscribe` plus the GET SSE stream (patched into Effect).
+ * Every tool, resource and event. Without `webhooks` the webhook tools are left out: a new webhook's
+ * secret is claimed over HTTP, which stdio has none of.
  */
-export const McpLive = McpServer.layerHttp({
+export const registrations = (options: { readonly webhooks: boolean }) =>
+  Layer.mergeAll(
+    (options.webhooks ? Layer.merge(CoreTools, WebhookToolkit) : CoreTools).pipe(
+      Layer.provide(ToolVisibility.combine(ToolTelemetry).layer),
+    ),
+    SubscriptionResource,
+    SubscriptionEvent,
+  ).pipe(Layer.provide(SubscriptionsLive));
+
+export const serverInfo = {
   name: "slack-mcp",
   version: "0.0.0",
   description: "Slack with full mrkdwn and Block Kit, search, canvases, files, subscriptions, and webhooks.",
-  path: "/mcp",
-  protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
-  allowSessionTermination: true,
-  registrations: Registrations,
-}).pipe(Layer.provide(PrincipalMiddleware.layer), Layer.provide(ClientPreferencesMiddleware.layer));
+};
+
+/**
+ * Streamable HTTP at `/mcp`. Pushes: `2026-07-28` `subscriptions/listen` and the Events extension;
+ * earlier revisions `resources/subscribe` plus the GET SSE stream (patched into Effect). With
+ * `server.stateless`, every POST runs its own request-scoped server instead: `2026-07-28` only, no
+ * sessions or pushes (subscriptions are polled with `events/poll` or delivered to webhooks).
+ */
+export const McpLive = Layer.unwrap(
+  Effect.map(Effect.service(ServerConfig), (config) =>
+    config.server.stateless === true
+      ? McpServer.layerHttpRequestScoped({
+          ...serverInfo,
+          path: "/mcp",
+          protocols: [McpProtocol.v2026_07_28],
+          registrations: registrations({ webhooks: true }),
+        })
+      : McpServer.layerHttp({
+          ...serverInfo,
+          path: "/mcp",
+          protocols: [
+            McpProtocol.v2026_07_28,
+            McpProtocol.v2025_11_25,
+            McpProtocol.v2025_06_18,
+            McpProtocol.v2025_03_26,
+          ],
+          allowSessionTermination: true,
+          registrations: registrations({ webhooks: true }),
+        }),
+  ),
+).pipe(Layer.provide(PrincipalMiddleware.layer), Layer.provide(ClientPreferencesMiddleware.layer));
