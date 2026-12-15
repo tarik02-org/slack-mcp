@@ -1,8 +1,3 @@
-**/node_modules
-**/dist
-**/build
-.git
-**/*.test.ts
-packages/*/codegen
-data
-config.yaml
+# The image takes only the prebuilt Linux binaries.
+*
+!packages/server/build/server-linux-*

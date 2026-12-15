@@ -40,8 +40,8 @@ jobs:
       - name: Bundle the server
         run: pnpm --filter @slack-mcp/server run pack
 
-      - name: Build the Linux x64 binary
-        run: pnpm --filter @slack-mcp/server run pack:exe
+      - name: Build the Linux binaries
+        run: pnpm --filter @slack-mcp/server run pack:exe:linux
 
       - name: Collect the assets
         run: node packages/ci/src/main.ts collect-binaries "pr-${PR_NUMBER}"

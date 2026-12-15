@@ -340,7 +340,7 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
 - **Packaging** **[done]**: `vp pack` bundles the server and every dependency into one
   `dist/server.mjs` (~6.7 MB; Better Auth's lazily loaded dialects are inlined) that runs with
   `node`; `pack:exe` wraps it into a Node SEA single binary (`build/server`, Linux x64 in CI).
-- **Image** **[done]**: the Dockerfile builds the bundle and ships only `server.mjs` on `node:26.13.1-slim`, pinned by digest like the Dockerfile frontend.
+- **Image** **[done]**: the Linux SEA binaries the workflows already build (`pack:exe:linux`, handed over as an artifact) on `gcr.io/distroless/cc-debian13:nonroot`, plus `libatomic` (Node links it; distroless/cc lacks it) copied from the digest-pinned `node:26.13.1-slim`. No install or build inside Docker; per-arch stages only copy, so multi-arch needs no QEMU. Locally: `pack:exe:linux`, then `docker build .`. The database path must be on a writable volume (e.g. `/data`).
 - Planned (no manifests in this repo yet): one replica (SQLite), one pod via Flux: `Deployment` (`Recreate`), PVC for `/data`, `ConfigMap`
   with `config.yaml`, `Secret`s as files (`!file`) and env (`!env`), `GET /healthz` probes. Hosting
   (DNS, ingress, TLS, Alchemy) comes later.
