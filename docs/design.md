@@ -297,7 +297,7 @@ A subscription points at one with `subscribe {…, webhook_id}`.
   (incl. metadata), CGNAT, documentation, multicast, reserved and mapped forms refused unless an
   allow rule matches; ranges from `ipaddr.js`; the undici
   dispatcher's `connect.lookup` resolves with Effect `Dns` and connects only to admitted addresses, no
-  redirects; checked at creation too. Signatures use `standardwebhooks` and `@octokit/webhooks-methods`.
+  redirects; checked at creation too. Signatures are HMAC-SHA256 on Effect `Mac`, pinned by each format's published test vectors.
 
 ## 10. Storage **[done]**
 
