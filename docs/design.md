@@ -102,11 +102,11 @@ only quote references), resolve through `Config`/`FileSystem`, decode again into
 server: { publicUrl, host, port, database, slackApiUrl, slackAuthorizeUrl, encryptionKey: !env X, authSecret: !env Y }
 apps:
   - id: A0CPGBNNY10
-    name: Агєнтура Тараса
+    name: Bob's agent
     clientId: "167637844023.12798396780034"
-    clientSecret: !env APP_AGENTURA_CLIENT_SECRET
+    clientSecret: !env BOB_AGENT_CLIENT_SECRET
     userScopes: [...] # users:read and users:read.email are always added
-    events: { _tag: SocketMode, appToken: !file /run/secrets/agentura-xapp } # | { _tag: Http, signingSecret } | { _tag: None }
+    events: { _tag: SocketMode, appToken: !file /run/secrets/bob-agent-xapp } # | { _tag: Http, signingSecret } | { _tag: None }
     attribution: { footer: "*Sent using* {appName}" }
 passthrough: { enabled, allowedApps, limits: { requestsPerSecond, maxSockets, maxSubscriptions, maxSessions } }
 subscriptions: { backfillDays: 7 }

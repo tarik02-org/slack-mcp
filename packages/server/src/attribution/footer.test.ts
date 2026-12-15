@@ -8,7 +8,7 @@ const policy = { footer: "*Sent using* {appName}" };
 const footer = {
   type: "context",
   block_id: "mcp_attribution_footer",
-  elements: [{ type: "mrkdwn", text: "*Sent using* Агєнтура Тараса" }],
+  elements: [{ type: "mrkdwn", text: "*Sent using* Bob's agent" }],
 };
 const dividers = (count: number) => Array.from({ length: count }, () => ({ type: "divider" }));
 const decodeSection = Schema.decodeUnknownSync(Schema.Struct({ text: Schema.Struct({ text: Schema.String }) }));
@@ -17,7 +17,7 @@ const section = (text: string) => ({ type: "section", text: { type: "mrkdwn", te
 describe("attribution footer", () => {
   it.effect("turns text into a section and appends the footer, keeping the text as fallback", () =>
     Effect.gen(function* () {
-      const message = yield* attribute({ text: "hello *world*", blocks: undefined }, policy, "Агєнтура Тараса");
+      const message = yield* attribute({ text: "hello *world*", blocks: undefined }, policy, "Bob's agent");
       expect(message).toEqual({ text: "hello *world*", blocks: [section("hello *world*"), footer] });
     }),
   );
@@ -25,7 +25,7 @@ describe("attribution footer", () => {
   it.effect("appends the footer after the client's blocks", () =>
     Effect.gen(function* () {
       const blocks = [{ type: "divider" }, section("a")];
-      const message = yield* attribute({ text: "fallback", blocks }, policy, "Агєнтура Тараса");
+      const message = yield* attribute({ text: "fallback", blocks }, policy, "Bob's agent");
       expect(message.blocks).toEqual([...blocks, footer]);
     }),
   );
@@ -33,7 +33,7 @@ describe("attribution footer", () => {
   it.effect("replaces a client block that claims the footer's id", () =>
     Effect.gen(function* () {
       const spoof = { type: "context", block_id: "mcp_attribution_footer", elements: [] };
-      const message = yield* attribute({ text: undefined, blocks: [section("a"), spoof] }, policy, "Агєнтура Тараса");
+      const message = yield* attribute({ text: undefined, blocks: [section("a"), spoof] }, policy, "Bob's agent");
       expect(message.blocks).toEqual([section("a"), footer]);
     }),
   );

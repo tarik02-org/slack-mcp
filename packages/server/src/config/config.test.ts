@@ -36,7 +36,7 @@ server:
   encryptionKey: !env? ENCRYPTION_KEY
 apps:
   - id: A0CPGBNNY10
-    name: Агєнтура Тараса
+    name: Bob's agent
     clientId: "167637844023.12798396780034"
     clientSecret: !env APP_CLIENT_SECRET
     userScopes: [chat:write]
