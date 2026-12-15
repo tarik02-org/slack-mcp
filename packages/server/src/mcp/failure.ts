@@ -6,7 +6,7 @@ import type { SlackApiError } from "@slack-mcp/slack/error";
 
 import { ToolFailure } from "./tools.ts";
 
-type SlackCallError = SlackApiError | HttpClientError.HttpClientError | Schema.SchemaError;
+export type SlackCallError = SlackApiError | HttpClientError.HttpClientError | Schema.SchemaError;
 
 const fromSlack = (error: SlackApiError) =>
   Effect.fail(

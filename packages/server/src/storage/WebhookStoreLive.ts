@@ -108,6 +108,11 @@ export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
     sql`DELETE FROM webhook WHERE id = ${id}`.pipe(Effect.asVoid, failing("webhook.remove"));
   const removeByOwner = (owner: string) =>
     sql`DELETE FROM webhook WHERE owner = ${owner}`.pipe(Effect.asVoid, failing("webhook.removeByOwner"));
+  const removeIdlePassthrough = (keep: ReadonlySet<string>, createdBefore: number) =>
+    (keep.size === 0
+      ? sql`DELETE FROM webhook WHERE owner LIKE 'token:%' AND created_at < ${createdBefore}`
+      : sql`DELETE FROM webhook WHERE owner LIKE 'token:%' AND created_at < ${createdBefore} AND NOT ${sql.in("owner", [...keep])}`
+    ).pipe(Effect.asVoid, failing("webhook.removeIdlePassthrough"));
   const replaceSecret = (id: string, sealedSecret: string) =>
     sql`UPDATE webhook SET secret = ${sealedSecret} WHERE id = ${id}`.pipe(Effect.asVoid, failing("webhook.secret"));
 
@@ -194,6 +199,7 @@ export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
     listByOwner,
     remove,
     removeByOwner,
+    removeIdlePassthrough,
     replaceSecret,
     putClaim,
     takeClaim,

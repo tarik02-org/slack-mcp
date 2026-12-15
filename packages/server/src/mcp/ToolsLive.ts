@@ -4,29 +4,69 @@ import * as Chat from "@slack-mcp/slack/web/chat";
 import * as Conversations from "@slack-mcp/slack/web/conversations";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
+import * as Match from "effect/Match";
 
 import { attribute } from "../attribution/footer.ts";
-import { CurrentPrincipal } from "../auth/principal.ts";
+import { CurrentPrincipal, ownerKey } from "../auth/principal.ts";
 import type { Principal } from "../auth/principal.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
+import type { Target } from "../events/subscription.ts";
+import { MemberDirectory } from "../mentions/MemberDirectory.ts";
+import { rewriteMentions } from "../mentions/rewrite.ts";
 import { Subscriptions } from "../subscriptions/Subscriptions.ts";
+import { Webhooks } from "../webhook/Webhooks.ts";
 import { slackFailures } from "./failure.ts";
+import type { SlackCallError } from "./failure.ts";
 import { SlackTools, ToolFailure } from "./tools.ts";
+
+/** Storage and encryption failures reach the model as one generic failure; the log has the operation. */
+const internal = <A, R>(
+  effect: Effect.Effect<
+    A,
+    ToolFailure | { readonly _tag: "StorageError" | "EncryptionUnavailable"; readonly message: string },
+    R
+  >,
+) =>
+  effect.pipe(
+    Effect.catchIf(
+      (error): error is { readonly _tag: "StorageError" | "EncryptionUnavailable"; readonly message: string } =>
+        error._tag === "StorageError" || error._tag === "EncryptionUnavailable",
+      (error) =>
+        Effect.logError("tool failed on the server").pipe(
+          Effect.annotateLogs({ error: error._tag }),
+          Effect.andThen(
+            Effect.fail(new ToolFailure({ message: "the server could not complete this", code: "internal" })),
+          ),
+        ),
+    ),
+  );
+
+const notFound = (error: { readonly message: string }) =>
+  Effect.fail(new ToolFailure({ message: error.message, code: "not_found" }));
+
+const missing = (field: string) =>
+  Effect.fail(new ToolFailure({ message: `${field} is required for this target`, code: "invalid_arguments" }));
 
 export const ToolsLive = SlackTools.toLayer(
   Effect.gen(function* () {
     const config = yield* ServerConfig;
     const http = yield* HttpClient.HttpClient;
     const subscriptions = yield* Subscriptions;
+    const webhooks = yield* Webhooks;
+    const members = yield* MemberDirectory;
 
-    /** Runs a Slack call with the principal's user token. */
-    const asPrincipal = Effect.fnUntraced(function* (principal: Principal) {
+    const userTokenOf = Effect.fnUntraced(function* (principal: Principal) {
       if (principal._tag === "HostedUser") {
         // TODO(hosted): decrypt the user's stored token.
         return yield* new ToolFailure({ message: "hosted mode is not available yet", code: "hosted_unavailable" });
       }
+      return principal.userToken;
+    });
+
+    /** Runs a Slack call with the principal's user token. */
+    const asPrincipal = Effect.fnUntraced(function* (principal: Principal) {
       return SlackClientLive({
-        credential: Credential.Credential.UserToken({ token: principal.userToken }),
+        credential: Credential.Credential.UserToken({ token: yield* userTokenOf(principal) }),
         apiUrl: config.server.slackApiUrl,
       });
     });
@@ -45,7 +85,11 @@ export const ToolsLive = SlackTools.toLayer(
         const principal = yield* CurrentPrincipal;
         const client = yield* asPrincipal(principal);
         const { policy, appName } = attributionOf(principal);
-        const message = yield* attribute({ text: params.text, blocks: params.blocks }, policy, appName).pipe(
+        const text =
+          params.text?.includes("@") === true
+            ? rewriteMentions(params.text, yield* members.forToken(yield* userTokenOf(principal)))
+            : params.text;
+        const message = yield* attribute({ text, blocks: params.blocks }, policy, appName).pipe(
           Effect.catchTag("MessageRejected", (error) =>
             Effect.fail(new ToolFailure({ message: error.message, code: error.reason })),
           ),
@@ -62,39 +106,105 @@ export const ToolsLive = SlackTools.toLayer(
         return { channel: sent.channel, ts: sent.ts };
       }),
 
-      subscribe_thread: Effect.fn("Tools.subscribe_thread")(function* (params) {
+      subscribe: Effect.fn("Tools.subscribe")(function* (params) {
         const principal = yield* CurrentPrincipal;
         const client = yield* asPrincipal(principal);
-        // The thread must be visible to the token; Slack answers thread_not_found otherwise.
-        yield* Conversations.replies({ channel: params.channel, ts: params.thread_ts, limit: 1 }).pipe(
-          Effect.provide(client),
-          Effect.provideService(HttpClient.HttpClient, http),
-          slackFailures,
+        const visible = <A, R>(call: Effect.Effect<A, SlackCallError, R>) =>
+          call.pipe(Effect.provide(client), Effect.provideService(HttpClient.HttpClient, http), slackFailures);
+
+        const target: Target = yield* Match.value(params.target).pipe(
+          Match.when("thread", () =>
+            params.channel === undefined || params.thread_ts === undefined
+              ? missing("channel and thread_ts")
+              : // The thread must be visible to the token; Slack answers thread_not_found otherwise.
+                visible(Conversations.replies({ channel: params.channel, ts: params.thread_ts, limit: 1 })).pipe(
+                  Effect.as<Target>({ _tag: "Thread", channel: params.channel, threadTs: params.thread_ts }),
+                ),
+          ),
+          Match.when("channel", () =>
+            params.channel === undefined
+              ? missing("channel")
+              : visible(Conversations.info({ channel: params.channel })).pipe(
+                  Effect.as<Target>({ _tag: "Channel", channel: params.channel }),
+                ),
+          ),
+          Match.when("mentions", () => Effect.succeed<Target>({ _tag: "Mentions" })),
+          Match.when("direct_messages", () => Effect.succeed<Target>({ _tag: "DirectMessages" })),
+          Match.when("addressed_to_me", () => Effect.succeed<Target>({ _tag: "AddressedToMe" })),
+          Match.exhaustive,
         );
-        const subscription = yield* subscriptions
-          .subscribe(
-            principal,
-            { _tag: "Thread", channel: params.channel, threadTs: params.thread_ts },
-            { includeOwn: params.include_own === true },
-          )
+
+        return yield* subscriptions
+          .subscribe(principal, {
+            target,
+            filters: { includeOwn: params.include_own === true },
+            sinks: { mcp: params.notify !== false, webhookId: params.webhook_id ?? null },
+            ttlMinutes: params.ttl_minutes,
+          })
           .pipe(
             Effect.catchTag("SubscriptionRejected", (error) =>
               Effect.fail(new ToolFailure({ message: error.message, code: error.reason })),
             ),
           );
-        return { subscription_id: subscription.id, resource_uri: subscription.uri, expires_at: subscription.expiresAt };
+      }, internal),
+
+      list_subscriptions: Effect.fn("Tools.list_subscriptions")(function* () {
+        return { subscriptions: yield* subscriptions.list(yield* CurrentPrincipal) };
       }),
 
       unsubscribe: Effect.fn("Tools.unsubscribe")(function* (params) {
-        const principal = yield* CurrentPrincipal;
         yield* subscriptions
-          .unsubscribe(principal, params.subscription_id)
+          .unsubscribe(yield* CurrentPrincipal, params.subscription_id)
+          .pipe(Effect.catchTag("SubscriptionNotFound", notFound));
+      }),
+
+      webhooks_create: Effect.fn("Tools.webhooks_create")(function* (params) {
+        const created = yield* webhooks
+          .create(ownerKey(yield* CurrentPrincipal), {
+            url: params.url,
+            format: params.format === "github" ? "GitHub" : "StandardWebhooks",
+          })
           .pipe(
-            Effect.catchTag("SubscriptionNotFound", (error) =>
-              Effect.fail(new ToolFailure({ message: error.message, code: "subscription_not_found" })),
+            Effect.catchTag("WebhookRejected", (error) =>
+              Effect.fail(new ToolFailure({ message: error.message, code: error.reason })),
             ),
           );
-      }),
+        return {
+          webhook: created.webhook,
+          secret_claim_url: created.secret.claimUrl,
+          claim_expires_at: created.secret.expiresAt,
+        };
+      }, internal),
+
+      webhooks_list: Effect.fn("Tools.webhooks_list")(function* () {
+        return { webhooks: yield* webhooks.list(ownerKey(yield* CurrentPrincipal)) };
+      }, internal),
+
+      webhooks_delete: Effect.fn("Tools.webhooks_delete")(function* (params) {
+        yield* webhooks
+          .remove(ownerKey(yield* CurrentPrincipal), params.webhook_id)
+          .pipe(Effect.catchTag("WebhookNotFound", notFound));
+      }, internal),
+
+      webhooks_test: Effect.fn("Tools.webhooks_test")(function* (params) {
+        yield* webhooks
+          .test(ownerKey(yield* CurrentPrincipal), params.webhook_id)
+          .pipe(Effect.catchTag("WebhookNotFound", notFound));
+      }, internal),
+
+      webhooks_deliveries: Effect.fn("Tools.webhooks_deliveries")(function* (params) {
+        const deliveries = yield* webhooks
+          .deliveries(ownerKey(yield* CurrentPrincipal), params.webhook_id, params.limit ?? 20)
+          .pipe(Effect.catchTag("WebhookNotFound", notFound));
+        return { deliveries: deliveries.map(({ delivery, log }) => ({ delivery, attempts: log })) };
+      }, internal),
+
+      webhooks_rotate_secret: Effect.fn("Tools.webhooks_rotate_secret")(function* (params) {
+        const claim = yield* webhooks
+          .rotateSecret(ownerKey(yield* CurrentPrincipal), params.webhook_id)
+          .pipe(Effect.catchTag("WebhookNotFound", notFound));
+        return { secret_claim_url: claim.claimUrl, claim_expires_at: claim.expiresAt };
+      }, internal),
     });
   }),
 );

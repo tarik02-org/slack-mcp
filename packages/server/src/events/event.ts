@@ -83,6 +83,8 @@ export const EventCallback = Schema.Struct({
   event: SlackEvent,
   /** One installation the event is visible to; Slack lists at most one here. */
   authorizations: Schema.optionalKey(Schema.Array(Authorization)),
+  /** Pass to `apps.event.authorizations.list` for every installation the event is visible to. */
+  event_context: Schema.optionalKey(Schema.String),
 });
 export type EventCallback = typeof EventCallback.Type;
 

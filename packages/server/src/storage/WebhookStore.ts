@@ -36,6 +36,11 @@ export class WebhookStore extends Context.Service<
     readonly listByOwner: (owner: string) => Effect.Effect<ReadonlyArray<Webhook>, StorageError>;
     readonly remove: (id: string) => Effect.Effect<void, StorageError>;
     readonly removeByOwner: (owner: string) => Effect.Effect<void, StorageError>;
+    /** Removes passthrough (`token:`) webhooks created before `createdBefore` whose owner is not in `keep`. */
+    readonly removeIdlePassthrough: (
+      keep: ReadonlySet<string>,
+      createdBefore: number,
+    ) => Effect.Effect<void, StorageError>;
     readonly replaceSecret: (id: string, sealedSecret: string) => Effect.Effect<void, StorageError>;
     /** Stores a claim, dropping earlier ones of the same webhook. */
     readonly putClaim: (webhookId: string, nonceHash: string, expiresAt: number) => Effect.Effect<void, StorageError>;

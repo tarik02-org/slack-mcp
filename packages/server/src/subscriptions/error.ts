@@ -5,7 +5,14 @@ export class SubscriptionRejected extends Schema.TaggedError<SubscriptionRejecte
   "SubscriptionRejected",
   {
     message: Schema.String,
-    reason: Schema.Literals(["NoAppToken", "TooManySubscriptions", "HostedUnavailable"]),
+    reason: Schema.Literals([
+      "NoAppToken",
+      "TooManySubscriptions",
+      "HostedUnavailable",
+      "WebhookNotFound",
+      "NoSink",
+      "InvalidTarget",
+    ]),
   },
 ) {}
 
