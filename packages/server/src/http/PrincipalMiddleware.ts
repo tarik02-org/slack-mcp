@@ -3,6 +3,7 @@
  * answers (401 with `WWW-Authenticate`, 403, 429, 502), not JSON-RPC errors, so MCP clients can
  * start OAuth discovery on a 401.
  */
+import * as McpServer from "effect/ai/McpServer";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -11,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
 import { PassthroughAuth } from "../auth/PassthroughAuth.ts";
-import { CurrentPrincipal } from "../auth/principal.ts";
+import { CurrentPrincipal, ownerKey } from "../auth/principal.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 
 /** User tokens, including rotating ones (`xoxe.xoxp-`). */
@@ -49,7 +50,11 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
           appToken: appToken === undefined ? undefined : Redacted.make(appToken),
           clientAddress: Option.getOrUndefined(request.remoteAddress),
         });
-        return yield* Effect.provideService(httpEffect, CurrentPrincipal, principal);
+        // The MCP session belongs to the Slack identity that opened it; another credential cannot use it.
+        return yield* httpEffect.pipe(
+          Effect.provideService(CurrentPrincipal, principal),
+          Effect.provideService(McpServer.HttpSessionOwner, ownerKey(principal)),
+        );
       }).pipe(
         Effect.catchTags({
           PassthroughDisabled: (error) => refuse(403, "passthrough_disabled", error.message),
