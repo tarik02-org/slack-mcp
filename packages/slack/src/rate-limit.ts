@@ -22,13 +22,17 @@ export const retryRateLimited =
       left === 0
         ? effect
         : effect.pipe(
-            Effect.catchIf(isSlackRateLimited, (limited) =>
-              Effect.sleep(
+            Effect.catchIf(isSlackRateLimited, (limited) => {
+              const wait =
                 limited.retryAfterMillis === undefined
-                  ? (options.fallback ?? Duration.seconds(1))
-                  : Duration.millis(limited.retryAfterMillis),
-              ).pipe(Effect.andThen(attempt(left - 1))),
-            ),
+                  ? Duration.fromInputUnsafe(options.fallback ?? Duration.seconds(1))
+                  : Duration.millis(limited.retryAfterMillis);
+              return Effect.logDebug("Slack rate-limited the call; retrying").pipe(
+                Effect.annotateLogs({ method: limited.method, waitMs: Duration.toMillis(wait), retriesLeft: left - 1 }),
+                Effect.andThen(Effect.sleep(wait)),
+                Effect.andThen(attempt(left - 1)),
+              );
+            }),
           );
     return attempt(options.times);
   };

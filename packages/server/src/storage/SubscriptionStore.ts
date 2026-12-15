@@ -43,6 +43,7 @@ export class SubscriptionStore extends Context.Service<
     readonly firstDelivery: (eventId: string, now: number) => Effect.Effect<boolean, StorageError>;
     /** Drops inbox events and processed ids older than `before`. */
     readonly prune: (before: number) => Effect.Effect<void, StorageError>;
+    readonly countActive: Effect.Effect<number, StorageError>;
     /** Ends every active passthrough subscription (after a restart nothing can feed them). */
     readonly endPassthrough: (
       reason: EndReason,

@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 
 import { fromRefusal, SlackRateLimited, SlackUnexpectedStatus } from "./error.ts";
 import { SlackClient } from "./SlackClient.ts";
+import { observe } from "./telemetry.ts";
 
 /** A payload as Slack receives it: each field becomes one form field. */
 export type Payload = { readonly [field: string]: Schema.Json };
@@ -69,49 +70,52 @@ const retryAfterMillis = (response: HttpClientResponse.HttpClientResponse) => {
 };
 
 /** Runs `endpoint` with `payload`: Slack's `ok: false` answers fail with their tagged error. */
-export const execute = Effect.fnUntraced(function* <P, S>(endpoint: Endpoint<P, S>, payload: P) {
-  const client = yield* SlackClient;
-  const form = yield* toForm(yield* endpoint.encodePayload(payload));
-  const response = yield* client.execute(
-    HttpClientRequest.post(endpoint.method).pipe(HttpClientRequest.bodyUrlParams(form)),
-  );
-  const requestId = response.headers["x-slack-req-id"];
+export const execute = Effect.fnUntraced(
+  function* <P, S>(endpoint: Endpoint<P, S>, payload: P) {
+    const client = yield* SlackClient;
+    const form = yield* toForm(yield* endpoint.encodePayload(payload));
+    const response = yield* client.execute(
+      HttpClientRequest.post(endpoint.method).pipe(HttpClientRequest.bodyUrlParams(form)),
+    );
+    const requestId = response.headers["x-slack-req-id"];
 
-  const body = yield* response.pipe(
-    HttpClientResponse.matchStatus({
-      200: (ok) => ok.json,
-      429: () => {
-        const retryAfter = retryAfterMillis(response);
-        return Effect.fail(
-          new SlackRateLimited({
-            message: `${endpoint.method}: ratelimited`,
-            method: endpoint.method,
-            code: "ratelimited",
-            ...(requestId === undefined ? {} : { requestId }),
-            ...(retryAfter === undefined ? {} : { retryAfterMillis: retryAfter }),
-          }),
-        );
-      },
-      orElse: (other) =>
-        Effect.fail(
-          new SlackUnexpectedStatus({
-            message: `${endpoint.method}: HTTP ${other.status}`,
-            method: endpoint.method,
-            status: other.status,
-          }),
-        ),
-    }),
-  );
+    const body = yield* response.pipe(
+      HttpClientResponse.matchStatus({
+        200: (ok) => ok.json,
+        429: () => {
+          const retryAfter = retryAfterMillis(response);
+          return Effect.fail(
+            new SlackRateLimited({
+              message: `${endpoint.method}: ratelimited`,
+              method: endpoint.method,
+              code: "ratelimited",
+              ...(requestId === undefined ? {} : { requestId }),
+              ...(retryAfter === undefined ? {} : { retryAfterMillis: retryAfter }),
+            }),
+          );
+        },
+        orElse: (other) =>
+          Effect.fail(
+            new SlackUnexpectedStatus({
+              message: `${endpoint.method}: HTTP ${other.status}`,
+              method: endpoint.method,
+              status: other.status,
+            }),
+          ),
+      }),
+    );
 
-  const refusal = decodeRefusal(body);
-  if (Option.isSome(refusal)) {
-    return yield* fromRefusal({
-      method: endpoint.method,
-      code: refusal.value.error,
-      requestId,
-      needed: refusal.value.needed,
-      retryAfterMillis: retryAfterMillis(response),
-    });
-  }
-  return yield* endpoint.decodeSuccess(body);
-});
+    const refusal = decodeRefusal(body);
+    if (Option.isSome(refusal)) {
+      return yield* fromRefusal({
+        method: endpoint.method,
+        code: refusal.value.error,
+        requestId,
+        needed: refusal.value.needed,
+        retryAfterMillis: retryAfterMillis(response),
+      });
+    }
+    return yield* endpoint.decodeSuccess(body);
+  },
+  (effect, endpoint) => observe(effect, endpoint.method),
+);

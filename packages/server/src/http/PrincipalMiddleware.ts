@@ -9,12 +9,14 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
 import { PassthroughAuth } from "../auth/PassthroughAuth.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
 import { CurrentPrincipal, ownerKey, Principal } from "../auth/principal.ts";
+import { authFailures } from "../observability/metrics.ts";
 import { InstallationStore } from "../storage/InstallationStore.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 
@@ -22,7 +24,10 @@ import { ServerConfig } from "../config/ServerConfig.ts";
 const userToken = /^Bearer\s+((?:xoxe\.)?xoxp-\S+)$/;
 
 const refuse = (status: number, error: string, message: string, headers: Record<string, string> = {}) =>
-  Effect.succeed(HttpServerResponse.jsonUnsafe({ error, message }, { status, headers }));
+  Effect.all([
+    Metric.update(Metric.withAttributes(authFailures, { reason: error }), 1),
+    Effect.logDebug("request refused before MCP").pipe(Effect.annotateLogs({ status, error })),
+  ]).pipe(Effect.as(HttpServerResponse.jsonUnsafe({ error, message }, { status, headers })));
 
 export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrincipal }>()(
   Effect.gen(function* () {
@@ -74,6 +79,14 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
             "www-authenticate": challenge,
           });
         }
+        yield* Effect.logTrace("request principal resolved").pipe(
+          Effect.annotateLogs({
+            mode: principal._tag,
+            team: principal.identity.teamId,
+            user: principal.identity.userId,
+            app: principal.identity.appId ?? "-",
+          }),
+        );
         // The MCP session belongs to the Slack identity that opened it; another credential cannot use it.
         return yield* httpEffect.pipe(
           Effect.provideService(CurrentPrincipal, principal),

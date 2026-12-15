@@ -213,6 +213,9 @@ const callback = Effect.gen(function* () {
     expiresAt: user.expires_in === undefined ? null : now + user.expires_in * 1000,
     updatedAt: now,
   });
+  yield* Effect.logInfo("user signed in with Slack").pipe(
+    Effect.annotateLogs({ app: app.id, team: teamId, user: user.id, rotating: user.refresh_token !== undefined }),
+  );
 
   const response =
     signedIn.redirectTo === null

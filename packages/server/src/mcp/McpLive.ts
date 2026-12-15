@@ -6,6 +6,7 @@ import { ClientPreferencesMiddleware } from "../http/ClientPreferencesMiddleware
 import { PrincipalMiddleware } from "../http/PrincipalMiddleware.ts";
 import { SubscriptionsLive } from "../subscriptions/SubscriptionsLive.ts";
 import { SubscriptionEvent, SubscriptionResource } from "./SubscriptionEvents.ts";
+import { ToolTelemetry } from "./ToolTelemetry.ts";
 import { ToolVisibility } from "./ToolVisibility.ts";
 import { CanvasTools, CanvasToolsLive } from "./tools/canvases.ts";
 import { ConversationTools, ConversationToolsLive } from "./tools/conversations.ts";
@@ -27,7 +28,7 @@ const Tools = Layer.mergeAll(
   McpServer.toolkit(ConversationTools).pipe(Layer.provide(ConversationToolsLive)),
   McpServer.toolkit(SubscriptionTools).pipe(Layer.provide(SubscriptionToolsLive)),
   McpServer.toolkit(WebhookTools).pipe(Layer.provide(WebhookToolsLive)),
-).pipe(Layer.provide(ToolVisibility.layer));
+).pipe(Layer.provide(ToolVisibility.combine(ToolTelemetry).layer));
 
 const Registrations = Layer.mergeAll(Tools, SubscriptionResource, SubscriptionEvent).pipe(
   Layer.provide(SubscriptionsLive),

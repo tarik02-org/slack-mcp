@@ -181,6 +181,11 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
       failing("event.dedupe"),
     );
 
+  const countActive = sql`SELECT COUNT(*) AS count FROM subscription WHERE status = 'Active'`.pipe(
+    Effect.map((rows) => Number(rows[0]?.["count"] ?? 0)),
+    failing("subscription.countActive"),
+  );
+
   const prune = (before: number) =>
     Effect.andThen(
       sql`DELETE FROM inbox_event WHERE received_at < ${before}`,
@@ -208,6 +213,7 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
     remove,
     firstDelivery,
     prune,
+    countActive,
     endPassthrough,
   });
 });

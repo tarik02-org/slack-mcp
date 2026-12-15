@@ -114,12 +114,36 @@ const make = <S extends Schema.Top>(secret: S) => {
     backfillDays: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 90 })).pipe(withDefault(7)),
   });
 
+  const Observability = Schema.Struct({
+    /** Minimum level written: Trace, Debug, Info (default), Warn, Error, None. */
+    logLevel: Schema.optionalKey(Schema.Literals(["Trace", "Debug", "Info", "Warn", "Error", "None"])),
+    /** `pretty` (default) for terminals, `json` or `logfmt` for log collectors. */
+    logFormat: Schema.optionalKey(Schema.Literals(["pretty", "json", "logfmt"])),
+    /** Exports traces, logs and metrics over OTLP/HTTP (JSON) to `endpoint` (e.g. `http://collector:4318`). */
+    otlp: Schema.optionalKey(
+      Schema.Struct({
+        endpoint: Schema.String,
+        /** Sent with every export, e.g. an `authorization` header for a hosted collector. */
+        headers: Schema.optionalKey(Schema.Record(Schema.String, secret)),
+        serviceName: Schema.optionalKey(Schema.String),
+      }),
+    ),
+    /** Serves metrics in Prometheus text format at `path` (default `/metrics`), behind `token` when set. */
+    prometheus: Schema.optionalKey(
+      Schema.Struct({
+        path: Schema.optionalKey(Schema.String.check(Schema.isStartingWith("/"))),
+        token: Schema.optionalKey(secret),
+      }),
+    ),
+  });
+
   return Schema.Struct({
     server: Server,
     apps: Schema.Array(SlackApp).pipe(withDefault([])),
     subscriptions: Subscriptions.pipe(withDefault({})),
     passthrough: Passthrough.pipe(withDefault({})),
     webhooks: Webhooks.pipe(withDefault({})),
+    observability: Schema.optionalKey(Observability),
   });
 };
 

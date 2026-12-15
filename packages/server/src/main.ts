@@ -14,6 +14,7 @@ import { ServerConfigLive } from "./config/ServerConfigLive.ts";
 import { HostedRoutesLive } from "./http/hosted-routes.ts";
 import { RoutesLive } from "./http/routes.ts";
 import { McpLive } from "./mcp/McpLive.ts";
+import { ObservabilityLive, PrometheusRoutesLive } from "./observability/ObservabilityLive.ts";
 import { ServicesLive } from "./runtime.ts";
 
 const PlatformLive = Layer.mergeAll(
@@ -29,9 +30,28 @@ const HttpServerLive = Layer.unwrap(
   ),
 );
 
-const ServerLive = HttpRouter.serve(Layer.mergeAll(McpLive, RoutesLive, HostedRoutesLive)).pipe(
+/** What this instance serves, once at start: modes, apps and their event transports, telemetry. */
+const StartupLog = Layer.effectDiscard(
+  Effect.flatMap(Effect.service(ServerConfig), (config) =>
+    Effect.logInfo("slack-mcp starting").pipe(
+      Effect.annotateLogs({
+        publicUrl: config.server.publicUrl,
+        passthrough: config.passthrough.enabled,
+        hosted: config.server.authSecret !== undefined,
+        apps: config.apps.map((app) => `${app.id}:${app.events._tag}`).join(",") || "-",
+        otlp: config.observability?.otlp !== undefined,
+        prometheus: config.observability?.prometheus !== undefined,
+      }),
+    ),
+  ),
+);
+
+const ServerLive = HttpRouter.serve(
+  Layer.mergeAll(McpLive, RoutesLive, HostedRoutesLive, PrometheusRoutesLive, StartupLog),
+).pipe(
   Layer.provide(HttpServerLive),
   Layer.provide(ServicesLive),
+  Layer.provide(ObservabilityLive),
   Layer.provideMerge(ServerConfigLive),
   Layer.provide(PlatformLive),
 );

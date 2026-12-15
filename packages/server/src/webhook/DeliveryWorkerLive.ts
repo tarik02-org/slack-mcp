@@ -4,11 +4,13 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { webhookDeliveries, webhookDuration, webhooksDeactivated } from "../observability/metrics.ts";
 import { SecretBox } from "../crypto/SecretBox.ts";
 import { githubSignature, standardWebhookSignature } from "../signing/hmac.ts";
 import { WebhookStore } from "../storage/WebhookStore.ts";
@@ -85,6 +87,18 @@ export const DeliveryWorkerLive = Layer.effectDiscard(
         }),
       );
       const now = yield* Clock.currentTimeMillis;
+      yield* Metric.update(Metric.withAttributes(webhookDeliveries, { outcome: outcome._tag }), 1);
+      yield* Metric.update(webhookDuration, (now - started) / 1000);
+      yield* Effect.logDebug("webhook delivery attempt").pipe(
+        Effect.annotateLogs({
+          webhook: webhook.id,
+          delivery: due.delivery.id,
+          attempt: due.delivery.attempts + 1,
+          outcome: outcome._tag,
+          status: outcome._tag === "Delivered" || outcome._tag === "Rejected" ? outcome.status : "-",
+          durationMs: now - started,
+        }),
+      );
       const next = afterAttempt(
         due.delivery,
         { active: webhook.active, consecutiveFailures: webhook.consecutiveFailures },
@@ -105,6 +119,7 @@ export const DeliveryWorkerLive = Layer.effectDiscard(
         next.webhook,
       );
       if (next.webhook.active !== webhook.active) {
+        yield* Metric.update(webhooksDeactivated, 1);
         yield* Effect.logWarning("webhook deactivated").pipe(Effect.annotateLogs({ webhook: webhook.id }));
       }
     });

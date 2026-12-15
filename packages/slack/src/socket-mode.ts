@@ -53,6 +53,15 @@ export const connection = (url: string) =>
         const frame = yield* decodeFrame(text);
         if (isEnvelope(frame)) {
           yield* writer.write(yield* encodeAck({ envelope_id: frame.envelope_id }));
+          yield* Effect.logTrace("Socket Mode envelope acknowledged").pipe(
+            Effect.annotateLogs({ type: frame.type, envelopeId: frame.envelope_id, retry: frame.retry_attempt ?? 0 }),
+          );
+        } else if (frame.type === "hello") {
+          yield* Effect.logInfo("Socket Mode connected");
+        } else {
+          yield* Effect.logDebug("Slack asked Socket Mode to reconnect").pipe(
+            Effect.annotateLogs({ reason: frame.reason ?? "unspecified" }),
+          );
         }
         return frame;
       });

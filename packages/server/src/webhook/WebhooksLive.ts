@@ -91,6 +91,10 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
       createdAt: yield* Clock.currentTimeMillis,
     };
     yield* store.insert({ webhook, sealedSecret: yield* box.seal(yield* newSecret, secretContext(id)) });
+    // The host only: a webhook URL may carry a credential in its path or query.
+    yield* Effect.logInfo("webhook created").pipe(
+      Effect.annotateLogs({ webhook: id, host: new URL(request.url).host, format: request.format }),
+    );
     return { webhook, secret: yield* issueClaim(id) };
   });
 
@@ -100,17 +104,22 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
   const remove = Effect.fn("Webhooks.remove")(function* (owner: string, id: string) {
     yield* owned(owner, id);
     yield* store.remove(id);
+    yield* Effect.logInfo("webhook deleted").pipe(Effect.annotateLogs({ webhook: id }));
   });
 
   const rotateSecret = Effect.fn("Webhooks.rotateSecret")(function* (owner: string, id: string) {
     yield* owned(owner, id);
     yield* store.replaceSecret(id, yield* box.seal(yield* newSecret, secretContext(id)));
+    yield* Effect.logInfo("webhook secret rotated").pipe(Effect.annotateLogs({ webhook: id }));
     return yield* issueClaim(id);
   });
 
   const publish = Effect.fn("Webhooks.publish")(function* (webhookId: string, event: WebhookEvent) {
     const stored = yield* store.find(webhookId);
     if (Option.isNone(stored) || !stored.value.webhook.active) {
+      yield* Effect.logDebug("webhook event dropped: webhook gone or inactive").pipe(
+        Effect.annotateLogs({ webhook: webhookId, type: event.type }),
+      );
       return;
     }
     const now = yield* Clock.currentTimeMillis;

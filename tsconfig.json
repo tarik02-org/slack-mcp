@@ -83,6 +83,8 @@
           "@effect/sql-sqlite-node/SqliteClient",
           "@effect/sql-sqlite-node/SqliteMigrator",
           "effect/net/NetAddress",
+          "effect/observability/Otlp",
+          "effect/observability/PrometheusMetrics",
           "effect/socket/Socket"
         ]
       }

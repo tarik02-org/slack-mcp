@@ -37,3 +37,11 @@ subscriptions:
 
 webhooks:
   egress: { allow: [] }
+
+# observability:
+#   logLevel: Info            # Trace | Debug | Info | Warn | Error | None
+#   logFormat: json           # pretty (default) | json | logfmt
+#   # OTLP/HTTP (JSON): traces (every Effect.fn span), logs and metrics.
+#   otlp: { endpoint: "http://otel-collector:4318", headers: { authorization: !env OTLP_AUTH } }
+#   # Prometheus text at GET /metrics on the main port; set a token unless the path is private.
+#   prometheus: { path: /metrics, token: !env METRICS_TOKEN }

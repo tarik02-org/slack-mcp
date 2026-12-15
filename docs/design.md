@@ -342,6 +342,27 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
 - **`@effect/sql-sqlite-node@4.2.1`**: ported from agents-framework's 4.2.0 patch, still needed: a
   cached statement's row mode is set where it runs, not around a yield.
 
+### Observability **[done]**
+
+`observability` in the config, all optional; both exporters are Effect's own (`effect/observability`),
+no OpenTelemetry SDK.
+
+- **Logs**: `logLevel` (default Info), `logFormat` `pretty` | `json` | `logfmt`. Levels: Error for our
+  faults (with the full cause), Warn for the outside world's (unreachable webhook, Slack down, bad
+  signature), Info for lifecycle (start, feeds, Socket Mode connected, subscriptions and webhooks
+  created/ended, sign-ins), Debug for per-request flow (tool calls, deliveries, refusals, rate-limit
+  retries), Trace for per-call detail (Slack API calls, events, envelopes, principals). Logs carry
+  ids, never tokens, message text or webhook URLs (host only).
+- **OTLP** (`otlp.endpoint`, `headers` as secrets): traces (every `Effect.fn` span), logs and
+  metrics; console logging stays.
+- **Prometheus** (`prometheus.path`, default `/metrics`, optional bearer `token`) on the main port.
+- **Metrics**: `slack_mcp_tool_calls_total{tool,outcome}` and `_tool_call_duration_seconds`;
+  `slack_api_calls_total{method,outcome}` (outcome `ok` or Slack's error code) and duration;
+  `slack_mcp_events_received_total{transport}`, `_events_routed_total{sink}`;
+  `slack_mcp_subscriptions_active`, `_subscriptions_ended_total{reason}`;
+  `slack_mcp_webhook_deliveries_total{outcome}`, duration, `_webhooks_deactivated_total`;
+  `slack_mcp_auth_failures_total{reason}`.
+
 ## 12. Deployment and packaging
 
 - **Packaging** **[done]**: `vp pack` bundles the server and every dependency into one

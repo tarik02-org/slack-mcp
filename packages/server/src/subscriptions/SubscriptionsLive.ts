@@ -7,6 +7,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
@@ -21,6 +22,7 @@ import { EventAuthorizations } from "../events/EventAuthorizations.ts";
 import { EventSource } from "../events/EventSource.ts";
 import type { EventFeed } from "../events/EventSource.ts";
 import { route } from "../events/subscription.ts";
+import { eventsRouted, subscriptionsActive, subscriptionsEnded } from "../observability/metrics.ts";
 import { SubscriptionStore } from "../storage/SubscriptionStore.ts";
 import { isoAt } from "../timestamp.ts";
 import { Webhooks } from "../webhook/Webhooks.ts";
@@ -94,6 +96,10 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
         continue;
       }
       yield* store.end(record.info.id, reason, forgetAt);
+      yield* Metric.update(Metric.withAttributes(subscriptionsEnded, { reason }), 1);
+      yield* Effect.logInfo("subscription ended").pipe(
+        Effect.annotateLogs({ subscription: record.info.id, reason, target: record.info.target._tag }),
+      );
       passthroughFeeds.delete(record.info.id);
       yield* PubSub.publish(live, { _tag: "Ended", subscriptionId: record.info.id });
       if (record.info.sinks.mcp) {
@@ -111,12 +117,22 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   });
 
   const deliver = Effect.fn("Subscriptions.deliver")(function* (record: SubscriptionRecord, delivered: DeliveredEvent) {
+    yield* Effect.logDebug("event delivered to a subscription").pipe(
+      Effect.annotateLogs({
+        subscription: record.info.id,
+        eventId: delivered.eventId,
+        inbox: record.info.sinks.mcp,
+        webhook: record.info.sinks.webhookId ?? "-",
+      }),
+    );
     if (record.info.sinks.mcp) {
+      yield* Metric.update(Metric.withAttributes(eventsRouted, { sink: "inbox" }), 1);
       const seq = yield* store.append(record.info.id, delivered, yield* Clock.currentTimeMillis, inboxCapacity);
       yield* PubSub.publish(live, { _tag: "Event", subscriptionId: record.info.id, event: { seq, delivered } });
       yield* notify(record.info.uri);
     }
     if (record.info.sinks.webhookId !== null) {
+      yield* Metric.update(Metric.withAttributes(eventsRouted, { sink: "webhook" }), 1);
       const data = yield* encodeDeliveredEvent(delivered).pipe(Effect.orDie);
       yield* publishWebhook(record.info.sinks.webhookId, {
         id: delivered.eventId,
@@ -128,6 +144,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
 
   const dispatch = Effect.fn("Subscriptions.dispatch")(function* (feedKey: string, callback: EventCallback) {
     if (!(yield* store.firstDelivery(callback.event_id, yield* Clock.currentTimeMillis))) {
+      yield* Effect.logTrace("duplicate Slack event ignored").pipe(Effect.annotateLogs({ eventId: callback.event_id }));
       return;
     }
     const known = yield* store.activeFor(callback.api_app_id, callback.team_id);
@@ -284,12 +301,22 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
       },
       now,
     );
+    yield* Effect.logInfo("subscription created").pipe(
+      Effect.annotateLogs({
+        subscription: id,
+        target: info.target._tag,
+        mode: info.mode,
+        inbox: info.sinks.mcp,
+        webhook: info.sinks.webhookId ?? "-",
+      }),
+    );
 
     // The server's own feed for a configured app runs already; otherwise the client's token feeds it.
     if (serverFeed === undefined && clientToken !== undefined) {
       const feedKey = `client:${yield* digest.digestHex(Digest.sha256, utf8.encode(Redacted.value(clientToken)))}`;
       passthroughFeeds.set(id, feedKey);
       feedTokens.set(feedKey, clientToken);
+      yield* Effect.logDebug("client event feed starting").pipe(Effect.annotateLogs({ subscription: id }));
       yield* FiberMap.run(feeds, feedKey, { onlyIfMissing: true })(
         runFeed(feedKey, { _tag: "SocketMode", appToken: clientToken }),
       );
@@ -383,6 +410,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
       { discard: true },
     );
     yield* store.prune(now - Duration.toMillis(inboxRetention));
+    yield* Metric.update(subscriptionsActive, yield* store.countActive);
   }).pipe(Effect.catchTag("StorageError", (error) => Effect.logError("subscription sweep failed", Cause.fail(error))));
 
   // A restart loses every client token, so passthrough subscriptions cannot be fed any more.
@@ -408,6 +436,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     if (feed._tag === "SocketMode") {
       feedTokens.set(key, feed.appToken);
     }
+    yield* Effect.logInfo("event feed starting").pipe(Effect.annotateLogs({ app: app.id, transport: feed._tag }));
     yield* FiberMap.run(feeds, key)(runFeed(key, feed).pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30)))));
   }
   yield* sweep.pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkScoped);
