@@ -136,6 +136,11 @@ webhooks:
   { egress: { allow: [{ cidr | host, allowHttp }] }, retry: { maxAttempts, initialDelaySeconds, deactivateAfter } }
 ```
 
+**Token rotation** **[done]**: a hosted user's rotating token (`xoxe.xoxp-`, 12 hours) is refreshed
+with `oauth.v2.access` (`grant_type=refresh_token`) when used within 5 minutes of expiry, one refresh
+per user at a time (refresh tokens are single-use); the new pair is sealed and stored. If the refresh
+fails, a token refreshed meanwhile by another process is used, else the current one while it lasts.
+
 **Features** **[done]**: `features` turns parts off per deployment (all on by default).
 `subscriptions: false` drops the subscription tools, resources and events and the feeds and sweep;
 `webhooks: false` drops the webhook tools, the secret-claim route and the delivery worker (a
@@ -465,7 +470,7 @@ Cross-checked against the brief and every later round.
 
 - **Hosting**: DNS (Alchemy), ingress, TLS, deployment manifests and running previews, the
   preview URL in the sticky comment, the bucket state store for Alchemy.
-- **Hosted tokens**: refreshing rotating (`xoxe.`) tokens before expiry; deleting installations on
+- **Hosted tokens**: deleting installations on
   `tokens_revoked`/`app_uninstalled`; choosing the installation when a user signed in through
   several apps (the most recent acts).
 - **Rate limits**: the limiter's store is in memory (one process; per isolate on Workers). Several
