@@ -13,7 +13,8 @@ apps: []
 #    name: Агєнтура Тараса
 #    clientId: "167637844023.12798396780034"
 #    clientSecret: !env APP_AGENTURA_CLIENT_SECRET
-#    userScopes: [channels:history, chat:write, reactions:write, search:read]
+#    # users:read and users:read.email are always added (Better Auth needs an email).
+#    userScopes: [channels:history, groups:history, im:history, mpim:history, chat:write, reactions:write, search:read]
 #    events: { _tag: SocketMode, appToken: !file /run/secrets/agentura-xapp }
 #    attribution: { footer: "*Sent using* {appName}" }
 
