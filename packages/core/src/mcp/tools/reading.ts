@@ -54,9 +54,10 @@ export const ReadThread = Tool.make("read_thread", {
 }).annotate(Tool.Readonly, true);
 
 export const ReadUser = Tool.make("read_user", {
-  description: "A person: account (users.info) and profile (users.profile.get), including custom fields.",
+  description:
+    "A person: account (users.info) and full profile (users.profile.get, with custom fields). Without the users.profile:read scope, `profile` is left out; the account still carries the basic profile.",
   parameters: Schema.Struct({ user: Schema.String.annotate({ description: "User id (U…)." }) }),
-  success: Schema.Struct({ user: Schema.Json, profile: Schema.Json }),
+  success: Schema.Struct({ user: Schema.Json, profile: Schema.optionalKey(Schema.Json) }),
   failure: ToolFailure,
   dependencies,
 }).annotate(Tool.Readonly, true);
@@ -124,11 +125,16 @@ export const ReadingToolsLive = ReadingTools.toLayer(
       read_user: Effect.fn("Tools.read_user")(function* (params) {
         const principal = yield* CurrentPrincipal;
         const user = yield* slack.run(principal, Users.info({ user: params.user }));
-        const profile = yield* slack.run(principal, UsersProfile.get({ user: params.user, include_labels: true }));
-        return {
-          user: (yield* userJson(user)).user,
-          profile: (yield* profileJson(profile)).profile,
-        };
+        const account = (yield* userJson(user)).user;
+        return yield* slack.run(principal, UsersProfile.get({ user: params.user, include_labels: true })).pipe(
+          Effect.flatMap(profileJson),
+          Effect.map((profile) => ({ user: account, profile: profile.profile })),
+          // A sign-in without users.profile:read still answers what users.info knows.
+          Effect.catchIf(
+            (failure) => failure.code === "missing_scope",
+            () => Effect.succeed({ user: account }),
+          ),
+        );
       }),
     });
   }),
