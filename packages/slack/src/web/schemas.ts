@@ -89,6 +89,216 @@ export const AuthTestResponse = Schema.Struct({
 });
 export type AuthTestResponse = typeof AuthTestResponse.Type;
 
+export const DocumentContent = Schema.Struct({
+  /** The type of content used to describe Canvas content. Always is `markdown`. */
+  type: Schema.Literal("markdown"),
+  /** The markdown defining the Canvas content. */
+  markdown: Schema.String,
+});
+export type DocumentContent = typeof DocumentContent.Type;
+
+export const CanvasesCreateArguments = Schema.Struct({
+  /** Encoded channel ID. */
+  channel_id: Schema.optionalKey(Schema.String),
+  /** Title of the newly created canvas. */
+  title: Schema.optionalKey(Schema.String),
+  /** Structure describing the type and contents of the Canvas being created. */
+  document_content: Schema.optionalKey(DocumentContent),
+});
+export type CanvasesCreateArguments = typeof CanvasesCreateArguments.Type;
+
+export const CanvasesCreateResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  canvas_id: Schema.String,
+  detail: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type CanvasesCreateResponse = typeof CanvasesCreateResponse.Type;
+
+export const ChangeWithSection = Schema.Struct({
+  /** The section of the canvas to target the operation on. */
+  section_id: Schema.String,
+  /** The operation to perform on the canvas. */
+  operation: Schema.Literal("delete"),
+});
+export type ChangeWithSection = typeof ChangeWithSection.Type;
+
+export const ChangeWithContent = Schema.Struct({
+  /** Structure describing the type and contents. */
+  document_content: DocumentContent,
+  /** The operation to perform on the canvas. */
+  operation: Schema.Literals(["insert_at_start", "insert_at_end"]),
+});
+export type ChangeWithContent = typeof ChangeWithContent.Type;
+
+export const ChangeWithSectionAndContent = Schema.Struct({
+  /** The operation to perform on the canvas. */
+  operation: Schema.Literals(["insert_after", "insert_before"]),
+  /** The section of the canvas to target the operation on. */
+  section_id: Schema.String,
+  /** Structure describing the type and contents. */
+  document_content: DocumentContent,
+});
+export type ChangeWithSectionAndContent = typeof ChangeWithSectionAndContent.Type;
+
+export const ChangeWithContentAndOptionalSection = Schema.Struct({
+  /** The operation to perform on the canvas. */
+  operation: Schema.Literal("replace"),
+  /** The section of the canvas to target the operation on. */
+  section_id: Schema.optionalKey(Schema.String),
+  /** Structure describing the type and contents. */
+  document_content: DocumentContent,
+});
+export type ChangeWithContentAndOptionalSection = typeof ChangeWithContentAndOptionalSection.Type;
+
+export const Change = Schema.Struct({
+  /** The section of the canvas to target the operation on. */
+  section_id: Schema.optionalKey(Schema.String),
+  /** The operation to perform on the canvas. */
+  operation: Schema.Literals(["delete", "insert_at_start", "insert_at_end", "insert_after", "insert_before", "replace"]),
+  /** Structure describing the type and contents. */
+  document_content: Schema.optionalKey(Schema.Struct({
+    /** The type of content used to describe Canvas content. Always is `markdown`. */
+    type: Schema.Literal("markdown"),
+    /** The markdown defining the Canvas content. */
+    markdown: Schema.String,
+  })),
+});
+export type Change = typeof Change.Type;
+
+export const CanvasesEditArguments = Schema.Struct({
+  /** List of changes to apply to the canvas. */
+  changes: Schema.Array(Schema.Struct({
+    /** The section of the canvas to target the operation on. */
+    section_id: Schema.optionalKey(Schema.String),
+    /** The operation to perform on the canvas. */
+    operation: Schema.Literals(["delete", "insert_at_start", "insert_at_end", "insert_after", "insert_before", "replace"]),
+    /** Structure describing the type and contents. */
+    document_content: Schema.optionalKey(Schema.Struct({
+      /** The type of content used to describe Canvas content. Always is `markdown`. */
+      type: Schema.Literal("markdown"),
+      /** The markdown defining the Canvas content. */
+      markdown: Schema.String,
+    })),
+  })),
+  /** Encoded ID of the canvas. */
+  canvas_id: Schema.String,
+});
+export type CanvasesEditArguments = typeof CanvasesEditArguments.Type;
+
+export const CanvasesEditResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  detail: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type CanvasesEditResponse = typeof CanvasesEditResponse.Type;
+
+export const CanvasesGetContentArguments = Schema.Struct({
+  /** Format in which to return the canvas content. Defaults to markdown. */
+  content_type: Schema.optionalKey(Schema.Literals(["markdown", "html"])),
+  /** Encoded ID of the canvas. */
+  canvas_id: Schema.String,
+});
+export type CanvasesGetContentArguments = typeof CanvasesGetContentArguments.Type;
+
+export const CanvasesGetContentResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  content: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type CanvasesGetContentResponse = typeof CanvasesGetContentResponse.Type;
+
+export const ChatDeleteArguments = Schema.Struct({
+  /** Timestamp of the message. */
+  ts: Schema.String,
+  /** Channel ID for the message. */
+  channel: Schema.String,
+  /** Pass `true` to act as the authed user with {@link https://docs.slack.dev/reference/scopes/chat.write `chat:write:user` scope}.
+   * Bot users in this context are considered authed users. If unused or `false`, the message will be acted upon with
+   * {@link https://docs.slack.dev/reference/scopes/chat.write `chat:write:bot` scope}. */
+  as_user: Schema.optionalKey(Schema.Boolean),
+});
+export type ChatDeleteArguments = typeof ChatDeleteArguments.Type;
+
+export const ChatDeleteResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  channel: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  ts: Schema.String,
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ChatDeleteResponse = typeof ChatDeleteResponse.Type;
+
+export const ChatGetPermalinkArguments = Schema.Struct({
+  /** Timestamp of the message. */
+  message_ts: Schema.String,
+  /** Channel ID for the message. */
+  channel: Schema.String,
+});
+export type ChatGetPermalinkArguments = typeof ChatGetPermalinkArguments.Type;
+
+export const ChatGetPermalinkResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  channel: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  permalink: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ChatGetPermalinkResponse = typeof ChatGetPermalinkResponse.Type;
+
 export const ChatPostMessageArguments = Schema.Struct({
   /** Channel ID for the message. */
   channel: Schema.String,
@@ -191,6 +401,290 @@ export const ChatPostMessageResponse = Schema.Struct({
 });
 export type ChatPostMessageResponse = typeof ChatPostMessageResponse.Type;
 
+export const ChatScheduleMessageArguments = Schema.Struct({
+  /** Channel ID for the message. */
+  channel: Schema.String,
+  /** Text of the message. If used in conjunction with `blocks` or `attachments`, `text` will be used
+   * as fallback text for notifications only. */
+  text: Schema.optionalKey(Schema.String),
+  /** Unix EPOCH timestamp of time in future to send the message. */
+  post_at: Schema.Union([Schema.String, Schema.Finite]),
+  /** Used in conjunction with `thread_ts`, when set to `false` will make the reply only visibile within
+   * a thread. */
+  reply_broadcast: Schema.optionalKey(Schema.Boolean),
+  /** Provide another message's `ts` value to post this message in a thread. Avoid using a reply's `ts`
+   * value; use its parent's value instead. */
+  thread_ts: Schema.optionalKey(Schema.String),
+  /** Change how messages are treated. Defaults to `none`. */
+  parse: Schema.optionalKey(Schema.Literals(["full", "none"])),
+  /** Find and link channel names and usernames. */
+  link_names: Schema.optionalKey(Schema.Boolean),
+  /** Pass `true` to act as the authed user with {@link https://docs.slack.dev/reference/scopes/chat.write `chat:write:user` scope}.
+   * Bot users in this context are considered authed users. If unused or `false`, the message will be acted upon with
+   * {@link https://docs.slack.dev/reference/scopes/chat.write `chat:write:bot` scope}. */
+  as_user: Schema.optionalKey(Schema.Boolean),
+  /** Object representing message metadata, which will be made accessible to any user or app. */
+  metadata: Schema.optionalKey(Schema.Json),
+  /** Pass `true` to enable unfurling of primarily text-based content. */
+  unfurl_links: Schema.optionalKey(Schema.Boolean),
+  /** Pass `false` to disable unfurling of media content. */
+  unfurl_media: Schema.optionalKey(Schema.Boolean),
+  /** An array of structured Blocks. */
+  blocks: Schema.optionalKey(Schema.Json),
+  /** An array of structured attachments. */
+  attachments: Schema.optionalKey(Schema.Json),
+  /** Accepts message text formatted in markdown. This argument should not be used in conjunction with `blocks` or `text`. Limit this field to 12,000 characters. */
+  markdown_text: Schema.optionalKey(Schema.String),
+});
+export type ChatScheduleMessageArguments = typeof ChatScheduleMessageArguments.Type;
+
+export const Message = Schema.Struct({
+  app_id: Schema.optionalKey(Schema.String),
+  assistant_app_thread: Schema.optionalKey(Schema.Json),
+  blocks: Schema.optionalKey(Schema.Json),
+  bot_id: Schema.optionalKey(Schema.String),
+  bot_profile: Schema.optionalKey(Schema.Json),
+  metadata: Schema.optionalKey(Schema.Json),
+  room: Schema.optionalKey(Schema.Json),
+  team: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Message = typeof Message.Type;
+
+export const ChatScheduleMessageResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  channel: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Message),
+  needed: Schema.optionalKey(Schema.String),
+  post_at: Schema.Finite,
+  provided: Schema.optionalKey(Schema.String),
+  scheduled_message_id: Schema.String,
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ChatScheduleMessageResponse = typeof ChatScheduleMessageResponse.Type;
+
+export const ChatUpdateArguments = Schema.Struct({
+  /** Channel ID for the message. */
+  channel: Schema.String,
+  /** Text of the message. If used in conjunction with `blocks` or `attachments`, `text` will be used
+   * as fallback text for notifications only. */
+  text: Schema.optionalKey(Schema.String),
+  /** Timestamp of the message to be updated. */
+  ts: Schema.String,
+  /** Pass `true` to act as the authed user with {@link https://docs.slack.dev/reference/scopes/chat.write `chat:write:user` scope}.
+   * Bot users in this context are considered authed users. If unused or `false`, the message will be acted upon with
+   * {@link https://docs.slack.dev/reference/scopes/chat.write `chat:write:bot` scope}. */
+  as_user: Schema.optionalKey(Schema.Boolean),
+  /** Find and link channel names and usernames. */
+  link_names: Schema.optionalKey(Schema.Boolean),
+  /** Object representing message metadata, which will be made accessible to any user or app. */
+  metadata: Schema.optionalKey(Schema.Json),
+  /** Change how messages are treated. Defaults to `none`. */
+  parse: Schema.optionalKey(Schema.Literals(["full", "none"])),
+  /** Array of new file ids that will be sent with this message. */
+  file_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Broadcast an existing thread reply to make it visible to everyone in the channel or conversation. */
+  reply_broadcast: Schema.optionalKey(Schema.Boolean),
+  /** An array of structured Blocks. */
+  blocks: Schema.optionalKey(Schema.Json),
+  /** An array of structured attachments. */
+  attachments: Schema.optionalKey(Schema.Json),
+  /** Accepts message text formatted in markdown. This argument should not be used in conjunction with `blocks` or `text`. Limit this field to 12,000 characters. */
+  markdown_text: Schema.optionalKey(Schema.String),
+});
+export type ChatUpdateArguments = typeof ChatUpdateArguments.Type;
+
+export const Edited = Schema.Struct({
+  ts: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Edited = typeof Edited.Type;
+
+export const Language2 = Schema.Struct({
+  is_reliable: Schema.optionalKey(Schema.Boolean),
+  locale: Schema.optionalKey(Schema.String),
+});
+export type Language2 = typeof Language2.Type;
+
+export const Message2 = Schema.Struct({
+  app_id: Schema.optionalKey(Schema.String),
+  assistant_app_thread: Schema.optionalKey(Schema.Json),
+  blocks: Schema.optionalKey(Schema.Json),
+  bot_id: Schema.optionalKey(Schema.String),
+  bot_profile: Schema.optionalKey(Schema.Json),
+  display_as_bot: Schema.optionalKey(Schema.Boolean),
+  edited: Schema.optionalKey(Edited),
+  files: Schema.optionalKey(Schema.Json),
+  language: Schema.optionalKey(Language2),
+  metadata: Schema.optionalKey(Schema.Json),
+  room: Schema.optionalKey(Schema.Json),
+  team: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  upload: Schema.optionalKey(Schema.Boolean),
+  user: Schema.optionalKey(Schema.String),
+  x_files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type Message2 = typeof Message2.Type;
+
+export const ChatUpdateResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  channel: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Message2),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  ts: Schema.String,
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ChatUpdateResponse = typeof ChatUpdateResponse.Type;
+
+export const ConversationsHistoryArguments = Schema.Struct({
+  /** ID of conversation. */
+  channel: Schema.String,
+  /** Return all metadata associated with messages. Defaults to `false`. */
+  include_all_metadata: Schema.optionalKey(Schema.Boolean),
+  /** The maximum number of items to return. Fewer than the requested number of items may be returned,
+   * even if the end of the list hasn't been reached. Must be an integer with a max value of `999`. Default is `100`. */
+  limit: Schema.optionalKey(Schema.Finite),
+  /** Paginate through collections of data by setting the `cursor` parameter to a `next_cursor` attribute
+   * returned by a previous request's `response_metadata`.
+   * Default value fetches the first "page" of the collection. */
+  cursor: Schema.optionalKey(Schema.String),
+  /** Only messages after this Unix timestamp will be included in results. */
+  oldest: Schema.optionalKey(Schema.String),
+  /** Only messages before this Unix timestamp will be included in results. */
+  latest: Schema.optionalKey(Schema.String),
+  /** Include messages with `oldest` or `latest` timestamps in results.
+   * Ignored unless either timestamp is specified. Defaults to `false`. */
+  inclusive: Schema.optionalKey(Schema.Boolean),
+});
+export type ConversationsHistoryArguments = typeof ConversationsHistoryArguments.Type;
+
+export const AgentStatus = Schema.Struct({
+  agent_bot_user_id: Schema.optionalKey(Schema.String),
+  date_status_processing_expire: Schema.optionalKey(Schema.Finite),
+  is_stoppable: Schema.optionalKey(Schema.Boolean),
+  status: Schema.optionalKey(Schema.String),
+});
+export type AgentStatus = typeof AgentStatus.Type;
+
+export const AgentSession = Schema.Struct({
+  agent_bot_user_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  agent_statuses: Schema.optionalKey(Schema.Array(AgentStatus)),
+  date_status_processing_expire: Schema.optionalKey(Schema.Finite),
+  encoded_initiator_user_id: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.String),
+  title: Schema.optionalKey(Schema.String),
+});
+export type AgentSession = typeof AgentSession.Type;
+
+export const Edited2 = Schema.Struct({
+  ts: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Edited2 = typeof Edited2.Type;
+
+export const MessageIcons = Schema.Struct({
+  emoji: Schema.optionalKey(Schema.String),
+  image_36: Schema.optionalKey(Schema.String),
+  image_48: Schema.optionalKey(Schema.String),
+  image_64: Schema.optionalKey(Schema.String),
+  image_72: Schema.optionalKey(Schema.String),
+});
+export type MessageIcons = typeof MessageIcons.Type;
+
+export const Language3 = Schema.Struct({
+  is_reliable: Schema.optionalKey(Schema.Boolean),
+  locale: Schema.optionalKey(Schema.String),
+});
+export type Language3 = typeof Language3.Type;
+
+export const MessageElement = Schema.Struct({
+  agent_session: Schema.optionalKey(AgentSession),
+  app_id: Schema.optionalKey(Schema.String),
+  assistant_app_thread: Schema.optionalKey(Schema.Json),
+  attachments: Schema.optionalKey(Schema.Json),
+  blocks: Schema.optionalKey(Schema.Json),
+  bot_id: Schema.optionalKey(Schema.String),
+  bot_profile: Schema.optionalKey(Schema.Json),
+  client_msg_id: Schema.optionalKey(Schema.String),
+  display_as_bot: Schema.optionalKey(Schema.Boolean),
+  edited: Schema.optionalKey(Edited2),
+  files: Schema.optionalKey(Schema.Json),
+  hidden: Schema.optionalKey(Schema.Boolean),
+  icons: Schema.optionalKey(MessageIcons),
+  inviter: Schema.optionalKey(Schema.String),
+  is_locked: Schema.optionalKey(Schema.Boolean),
+  language: Schema.optionalKey(Language3),
+  latest_reply: Schema.optionalKey(Schema.String),
+  metadata: Schema.optionalKey(Schema.Json),
+  parent_user_id: Schema.optionalKey(Schema.String),
+  purpose: Schema.optionalKey(Schema.String),
+  reactions: Schema.optionalKey(Schema.Json),
+  reply_count: Schema.optionalKey(Schema.Finite),
+  reply_users: Schema.optionalKey(Schema.Array(Schema.String)),
+  reply_users_count: Schema.optionalKey(Schema.Finite),
+  root: Schema.optionalKey(Schema.Json),
+  subscribed: Schema.optionalKey(Schema.Boolean),
+  subtype: Schema.optionalKey(Schema.String),
+  team: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  thread_ts: Schema.optionalKey(Schema.String),
+  topic: Schema.optionalKey(Schema.String),
+  ts: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  upload: Schema.optionalKey(Schema.Boolean),
+  user: Schema.optionalKey(Schema.String),
+  username: Schema.optionalKey(Schema.String),
+  x_files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type MessageElement = typeof MessageElement.Type;
+
+export const ConversationsHistoryResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  channel_actions_count: Schema.optionalKey(Schema.Finite),
+  channel_actions_ts: Schema.optionalKey(Schema.Finite),
+  error: Schema.optionalKey(Schema.String),
+  has_more: Schema.optionalKey(Schema.Boolean),
+  latest: Schema.optionalKey(Schema.String),
+  messages: Schema.Array(MessageElement),
+  needed: Schema.optionalKey(Schema.String),
+  oldest: Schema.optionalKey(Schema.String),
+  pin_count: Schema.optionalKey(Schema.Finite),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ConversationsHistoryResponse = typeof ConversationsHistoryResponse.Type;
+
 export const ConversationsInfoArguments = Schema.Struct({
   /** Set to `true` to include the member count for the specified conversation. Defaults to `false`. */
   include_num_members: Schema.optionalKey(Schema.Boolean),
@@ -207,7 +701,7 @@ export const OriginLink = Schema.Struct({
 });
 export type OriginLink = typeof OriginLink.Type;
 
-export const AgentSession = Schema.Struct({
+export const AgentSession2 = Schema.Struct({
   agent_bot_user_ids: Schema.optionalKey(Schema.Array(Schema.String)),
   encoded_agent_bot_user_ids: Schema.optionalKey(Schema.Array(Schema.String)),
   encoded_initiator_user_id: Schema.optionalKey(Schema.String),
@@ -215,7 +709,7 @@ export const AgentSession = Schema.Struct({
   status: Schema.optionalKey(Schema.String),
   title: Schema.optionalKey(Schema.String),
 });
-export type AgentSession = typeof AgentSession.Type;
+export type AgentSession2 = typeof AgentSession2.Type;
 
 export const ContextBarItem = Schema.Struct({
   bot_user_id: Schema.optionalKey(Schema.String),
@@ -253,7 +747,7 @@ export const Tabz = Schema.Struct({
 export type Tabz = typeof Tabz.Type;
 
 export const Properties = Schema.Struct({
-  agent_session: Schema.optionalKey(AgentSession),
+  agent_session: Schema.optionalKey(AgentSession2),
   code_channel: Schema.optionalKey(CodeChannel),
   has_slack_connect_invite_created: Schema.optionalKey(Schema.Boolean),
   is_channel_setup_eligible: Schema.optionalKey(Schema.Boolean),
@@ -336,6 +830,272 @@ export const ConversationsInfoResponse = Schema.Struct({
 });
 export type ConversationsInfoResponse = typeof ConversationsInfoResponse.Type;
 
+export const ConversationsListArguments = Schema.Struct({
+  /** The maximum number of items to return. Fewer than the requested number of items may be returned,
+   * even if the end of the list hasn't been reached. Must be an integer with a max value of `999`. Default is `100`. */
+  limit: Schema.optionalKey(Schema.Finite),
+  /** Paginate through collections of data by setting the `cursor` parameter to a `next_cursor` attribute
+   * returned by a previous request's `response_metadata`.
+   * Default value fetches the first "page" of the collection. */
+  cursor: Schema.optionalKey(Schema.String),
+  /** If using an org token, `team_id` is required. */
+  team_id: Schema.optionalKey(Schema.String),
+  /** Set to `true` to exclude archived channels from the list. Defaults to `false`. */
+  exclude_archived: Schema.optionalKey(Schema.Boolean),
+  /** Mix and match channel types by providing a comma-separated list of any combination of:
+   * `public_channel`, `private_channel`, `mpim` or `im`. Defaults to `public_channel`. */
+  types: Schema.optionalKey(Schema.String),
+});
+export type ConversationsListArguments = typeof ConversationsListArguments.Type;
+
+export const ChannelEmailAddressIcons = Schema.Struct({
+  image_36: Schema.optionalKey(Schema.String),
+  image_48: Schema.optionalKey(Schema.String),
+  image_72: Schema.optionalKey(Schema.String),
+});
+export type ChannelEmailAddressIcons = typeof ChannelEmailAddressIcons.Type;
+
+export const ChannelEmailAddress = Schema.Struct({
+  address: Schema.optionalKey(Schema.String),
+  conversation_id: Schema.optionalKey(Schema.String),
+  date_created: Schema.optionalKey(Schema.Finite),
+  icons: Schema.optionalKey(ChannelEmailAddressIcons),
+  name: Schema.optionalKey(Schema.String),
+  team_id: Schema.optionalKey(Schema.String),
+  user_id: Schema.optionalKey(Schema.String),
+});
+export type ChannelEmailAddress = typeof ChannelEmailAddress.Type;
+
+export const Edited3 = Schema.Struct({
+  ts: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Edited3 = typeof Edited3.Type;
+
+export const MessageIcons2 = Schema.Struct({
+  emoji: Schema.optionalKey(Schema.String),
+  image_36: Schema.optionalKey(Schema.String),
+  image_48: Schema.optionalKey(Schema.String),
+  image_64: Schema.optionalKey(Schema.String),
+  image_72: Schema.optionalKey(Schema.String),
+});
+export type MessageIcons2 = typeof MessageIcons2.Type;
+
+export const Latest = Schema.Struct({
+  app_id: Schema.optionalKey(Schema.String),
+  assistant_app_thread: Schema.optionalKey(Schema.Json),
+  attachments: Schema.optionalKey(Schema.Json),
+  blocks: Schema.optionalKey(Schema.Json),
+  bot_id: Schema.optionalKey(Schema.String),
+  bot_link: Schema.optionalKey(Schema.String),
+  bot_profile: Schema.optionalKey(Schema.Json),
+  client_msg_id: Schema.optionalKey(Schema.String),
+  display_as_bot: Schema.optionalKey(Schema.Boolean),
+  edited: Schema.optionalKey(Edited3),
+  files: Schema.optionalKey(Schema.Json),
+  icons: Schema.optionalKey(MessageIcons2),
+  metadata: Schema.optionalKey(Schema.Json),
+  parent_user_id: Schema.optionalKey(Schema.String),
+  reactions: Schema.optionalKey(Schema.Json),
+  root: Schema.optionalKey(Schema.Json),
+  subtype: Schema.optionalKey(Schema.String),
+  team: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  thread_ts: Schema.optionalKey(Schema.String),
+  topic: Schema.optionalKey(Schema.String),
+  ts: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  upload: Schema.optionalKey(Schema.Boolean),
+  user: Schema.optionalKey(Schema.String),
+  username: Schema.optionalKey(Schema.String),
+  x_files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type Latest = typeof Latest.Type;
+
+export const AgentStatus2 = Schema.Struct({
+  agent_bot_user_id: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.String),
+});
+export type AgentStatus2 = typeof AgentStatus2.Type;
+
+export const OriginLink2 = Schema.Struct({
+  channel_id: Schema.optionalKey(Schema.String),
+  ts: Schema.optionalKey(Schema.String),
+});
+export type OriginLink2 = typeof OriginLink2.Type;
+
+export const AgentSession3 = Schema.Struct({
+  agent_bot_user_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  agent_statuses: Schema.optionalKey(Schema.Array(AgentStatus2)),
+  date_status_processing_expire: Schema.optionalKey(Schema.Finite),
+  encoded_agent_bot_user_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  encoded_initiator_user_id: Schema.optionalKey(Schema.String),
+  origin_link: Schema.optionalKey(OriginLink2),
+  status: Schema.optionalKey(Schema.String),
+  title: Schema.optionalKey(Schema.String),
+});
+export type AgentSession3 = typeof AgentSession3.Type;
+
+export const Canvas = Schema.Struct({
+  file_id: Schema.optionalKey(Schema.String),
+  is_empty: Schema.optionalKey(Schema.Boolean),
+  is_migrated: Schema.optionalKey(Schema.Boolean),
+  quip_thread_id: Schema.optionalKey(Schema.String),
+});
+export type Canvas = typeof Canvas.Type;
+
+export const ChannelWorkflow = Schema.Struct({
+  title: Schema.optionalKey(Schema.String),
+  workflow_trigger_id: Schema.optionalKey(Schema.String),
+});
+export type ChannelWorkflow = typeof ChannelWorkflow.Type;
+
+export const CodeChannel2 = Schema.Struct({});
+export type CodeChannel2 = typeof CodeChannel2.Type;
+
+export const MeetingNotes = Schema.Struct({
+  file_id: Schema.optionalKey(Schema.String),
+});
+export type MeetingNotes = typeof MeetingNotes.Type;
+
+export const RestrictedTo = Schema.Struct({
+  type: Schema.optionalKey(Schema.Array(Schema.String)),
+  user: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type RestrictedTo = typeof RestrictedTo.Type;
+
+export const RecordChannel2 = Schema.Struct({
+  name_override: Schema.optionalKey(Schema.Boolean),
+  name_sync: Schema.optionalKey(Schema.Boolean),
+  record_id: Schema.optionalKey(Schema.String),
+  record_label: Schema.optionalKey(Schema.String),
+  record_label_plural: Schema.optionalKey(Schema.String),
+  record_type: Schema.optionalKey(Schema.String),
+});
+export type RecordChannel2 = typeof RecordChannel2.Type;
+
+export const Data = Schema.Struct({
+  file_id: Schema.optionalKey(Schema.String),
+  folder_bookmark_id: Schema.optionalKey(Schema.String),
+  mute_edit_updates: Schema.optionalKey(Schema.Boolean),
+  shared_ts: Schema.optionalKey(Schema.String),
+});
+export type Data = typeof Data.Type;
+
+export const Tab2 = Schema.Struct({
+  data: Schema.optionalKey(Data),
+  id: Schema.optionalKey(Schema.String),
+  is_disabled: Schema.optionalKey(Schema.Boolean),
+  label: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+});
+export type Tab2 = typeof Tab2.Type;
+
+export const Properties2 = Schema.Struct({
+  agent_session: Schema.optionalKey(AgentSession3),
+  at_channel_restricted: Schema.optionalKey(Schema.Boolean),
+  at_here_restricted: Schema.optionalKey(Schema.Boolean),
+  canvas: Schema.optionalKey(Canvas),
+  channel_workflows: Schema.optionalKey(Schema.Array(ChannelWorkflow)),
+  code_channel: Schema.optionalKey(CodeChannel2),
+  has_slack_connect_invite_created: Schema.optionalKey(Schema.Boolean),
+  huddles_restricted: Schema.optionalKey(Schema.Boolean),
+  is_dormant: Schema.optionalKey(Schema.Boolean),
+  meeting_notes: Schema.optionalKey(MeetingNotes),
+  posting_restricted_to: Schema.optionalKey(RestrictedTo),
+  record_channel: Schema.optionalKey(RecordChannel2),
+  tabs: Schema.optionalKey(Schema.Array(Tab2)),
+  tabz: Schema.optionalKey(Schema.Array(Tab2)),
+  threads_restricted_to: Schema.optionalKey(RestrictedTo),
+  use_case: Schema.optionalKey(Schema.String),
+});
+export type Properties2 = typeof Properties2.Type;
+
+export const Purpose2 = Schema.Struct({
+  creator: Schema.optionalKey(Schema.String),
+  last_set: Schema.optionalKey(Schema.Finite),
+  value: Schema.optionalKey(Schema.String),
+});
+export type Purpose2 = typeof Purpose2.Type;
+
+export const Channel2 = Schema.Struct({
+  channel_email_addresses: Schema.optionalKey(Schema.Array(ChannelEmailAddress)),
+  connected_limited_team_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  connected_team_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  context_team_id: Schema.optionalKey(Schema.String),
+  conversation_host_id: Schema.optionalKey(Schema.String),
+  created: Schema.optionalKey(Schema.Finite),
+  creator: Schema.optionalKey(Schema.String),
+  date_connected: Schema.optionalKey(Schema.Finite),
+  enterprise_id: Schema.optionalKey(Schema.String),
+  id: Schema.optionalKey(Schema.String),
+  internal_team_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  is_archived: Schema.optionalKey(Schema.Boolean),
+  is_channel: Schema.optionalKey(Schema.Boolean),
+  is_ext_shared: Schema.optionalKey(Schema.Boolean),
+  is_file: Schema.optionalKey(Schema.Boolean),
+  is_general: Schema.optionalKey(Schema.Boolean),
+  is_global_shared: Schema.optionalKey(Schema.Boolean),
+  is_group: Schema.optionalKey(Schema.Boolean),
+  is_im: Schema.optionalKey(Schema.Boolean),
+  is_member: Schema.optionalKey(Schema.Boolean),
+  is_moved: Schema.optionalKey(Schema.Finite),
+  is_mpim: Schema.optionalKey(Schema.Boolean),
+  is_non_threadable: Schema.optionalKey(Schema.Boolean),
+  is_open: Schema.optionalKey(Schema.Boolean),
+  is_org_default: Schema.optionalKey(Schema.Boolean),
+  is_org_mandatory: Schema.optionalKey(Schema.Boolean),
+  is_org_shared: Schema.optionalKey(Schema.Boolean),
+  is_pending_ext_shared: Schema.optionalKey(Schema.Boolean),
+  is_private: Schema.optionalKey(Schema.Boolean),
+  is_read_only: Schema.optionalKey(Schema.Boolean),
+  is_shared: Schema.optionalKey(Schema.Boolean),
+  is_starred: Schema.optionalKey(Schema.Boolean),
+  is_thread_only: Schema.optionalKey(Schema.Boolean),
+  is_user_deleted: Schema.optionalKey(Schema.Boolean),
+  last_read: Schema.optionalKey(Schema.String),
+  latest: Schema.optionalKey(Latest),
+  locale: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.String),
+  name_normalized: Schema.optionalKey(Schema.String),
+  num_members: Schema.optionalKey(Schema.Finite),
+  parent_conversation: Schema.optionalKey(Schema.String),
+  pending_connected_team_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  pending_shared: Schema.optionalKey(Schema.Array(Schema.String)),
+  previous_names: Schema.optionalKey(Schema.Array(Schema.String)),
+  priority: Schema.optionalKey(Schema.Finite),
+  properties: Schema.optionalKey(Properties2),
+  purpose: Schema.optionalKey(Purpose2),
+  shared_team_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+  topic: Schema.optionalKey(Purpose2),
+  unlinked: Schema.optionalKey(Schema.Finite),
+  unread_count: Schema.optionalKey(Schema.Finite),
+  unread_count_display: Schema.optionalKey(Schema.Finite),
+  updated: Schema.optionalKey(Schema.Finite),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Channel2 = typeof Channel2.Type;
+
+export const ConversationsListResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  arg: Schema.optionalKey(Schema.String),
+  callstack: Schema.optionalKey(Schema.String),
+  channels: Schema.Array(Channel2),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ConversationsListResponse = typeof ConversationsListResponse.Type;
+
 export const ConversationsRepliesArguments = Schema.Struct({
   /** Unique identifier of message. */
   ts: Schema.String,
@@ -360,19 +1120,19 @@ export const ConversationsRepliesArguments = Schema.Struct({
 });
 export type ConversationsRepliesArguments = typeof ConversationsRepliesArguments.Type;
 
-export const Edited = Schema.Struct({
+export const Edited4 = Schema.Struct({
   ts: Schema.optionalKey(Schema.String),
   user: Schema.optionalKey(Schema.String),
 });
-export type Edited = typeof Edited.Type;
+export type Edited4 = typeof Edited4.Type;
 
-export const Language2 = Schema.Struct({
+export const Language4 = Schema.Struct({
   is_reliable: Schema.optionalKey(Schema.Boolean),
   locale: Schema.optionalKey(Schema.String),
 });
-export type Language2 = typeof Language2.Type;
+export type Language4 = typeof Language4.Type;
 
-export const MessageElement = Schema.Struct({
+export const MessageElement2 = Schema.Struct({
   app_id: Schema.optionalKey(Schema.String),
   assistant_app_thread: Schema.optionalKey(Schema.Json),
   attachments: Schema.optionalKey(Schema.Json),
@@ -380,10 +1140,10 @@ export const MessageElement = Schema.Struct({
   bot_id: Schema.optionalKey(Schema.String),
   bot_profile: Schema.optionalKey(Schema.Json),
   display_as_bot: Schema.optionalKey(Schema.Boolean),
-  edited: Schema.optionalKey(Edited),
+  edited: Schema.optionalKey(Edited4),
   files: Schema.optionalKey(Schema.Json),
   is_locked: Schema.optionalKey(Schema.Boolean),
-  language: Schema.optionalKey(Language2),
+  language: Schema.optionalKey(Language4),
   last_read: Schema.optionalKey(Schema.String),
   latest_reply: Schema.optionalKey(Schema.String),
   metadata: Schema.optionalKey(Schema.Json),
@@ -402,7 +1162,7 @@ export const MessageElement = Schema.Struct({
   user: Schema.optionalKey(Schema.String),
   x_files: Schema.optionalKey(Schema.Array(Schema.String)),
 });
-export type MessageElement = typeof MessageElement.Type;
+export type MessageElement2 = typeof MessageElement2.Type;
 
 export const ConversationsRepliesResponse = Schema.Struct({
   ok: Schema.Boolean,
@@ -416,12 +1176,138 @@ export const ConversationsRepliesResponse = Schema.Struct({
   })),
   error: Schema.optionalKey(Schema.String),
   has_more: Schema.optionalKey(Schema.Boolean),
-  messages: Schema.Array(MessageElement),
+  messages: Schema.Array(MessageElement2),
   needed: Schema.optionalKey(Schema.String),
   provided: Schema.optionalKey(Schema.String),
   warning: Schema.optionalKey(Schema.String),
 });
 export type ConversationsRepliesResponse = typeof ConversationsRepliesResponse.Type;
+
+export const FilesCompleteUploadExternalArguments = Schema.Struct({
+  /** Channel ID where the file will be shared. If not specified the file will be private. */
+  channel_id: Schema.optionalKey(Schema.String),
+  /** Array of file IDs and their corresponding (optional) titles. */
+  files: Schema.Json,
+  /** The message text introducing the file in the specified channel. */
+  initial_comment: Schema.optionalKey(Schema.String),
+  /** An array of structured rich text blocks. If the `initial_comment` field is provided, the `blocks` field is ignored. */
+  blocks: Schema.optionalKey(Schema.Json),
+  /** Provide another message's `ts` value to upload this file as a reply. */
+  thread_ts: Schema.optionalKey(Schema.String),
+});
+export type FilesCompleteUploadExternalArguments = typeof FilesCompleteUploadExternalArguments.Type;
+
+export const FilesCompleteUploadExternalResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  files: Schema.optionalKey(Schema.Json),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type FilesCompleteUploadExternalResponse = typeof FilesCompleteUploadExternalResponse.Type;
+
+export const FilesGetUploadURLExternalArguments = Schema.Struct({
+  /** Name of the file being uploaded. */
+  filename: Schema.String,
+  /** Size in bytes of the file being uploaded. */
+  length: Schema.Finite,
+  /** Description of image for screen-reader. */
+  alt_txt: Schema.optionalKey(Schema.String),
+  alt_text: Schema.optionalKey(Schema.String),
+  /** Syntax type of the snippet being uploaded. E.g. `python`. */
+  snippet_type: Schema.optionalKey(Schema.String),
+});
+export type FilesGetUploadURLExternalArguments = typeof FilesGetUploadURLExternalArguments.Type;
+
+export const FilesGetUploadURLExternalResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  file_id: Schema.String,
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  upload_url: Schema.String,
+  warning: Schema.optionalKey(Schema.String),
+});
+export type FilesGetUploadURLExternalResponse = typeof FilesGetUploadURLExternalResponse.Type;
+
+export const FilesInfoArguments = Schema.Struct({
+  /** Encoded file ID. */
+  file: Schema.Json,
+  /** The maximum number of items to return. Fewer than the requested number of items may be returned,
+   * even if the end of the list hasn't been reached. Must be an integer with a max value of `999`. Default is `100`. */
+  limit: Schema.optionalKey(Schema.Finite),
+  /** Paginate through collections of data by setting the `cursor` parameter to a `next_cursor` attribute
+   * returned by a previous request's `response_metadata`.
+   * Default value fetches the first "page" of the collection. */
+  cursor: Schema.optionalKey(Schema.String),
+  /** Number of items to return per page. Defaults to `20` */
+  count: Schema.optionalKey(Schema.Finite),
+  /** Page number of results to return. Defaults to `1`. */
+  page: Schema.optionalKey(Schema.Finite),
+});
+export type FilesInfoArguments = typeof FilesInfoArguments.Type;
+
+export const Comment = Schema.Struct({
+  channel: Schema.optionalKey(Schema.String),
+  comment: Schema.optionalKey(Schema.String),
+  created: Schema.optionalKey(Schema.Finite),
+  id: Schema.optionalKey(Schema.String),
+  is_intro: Schema.optionalKey(Schema.Boolean),
+  timestamp: Schema.optionalKey(Schema.Finite),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Comment = typeof Comment.Type;
+
+export const Paging = Schema.Struct({
+  count: Schema.optionalKey(Schema.Finite),
+  page: Schema.optionalKey(Schema.Finite),
+  pages: Schema.optionalKey(Schema.Finite),
+  total: Schema.optionalKey(Schema.Finite),
+});
+export type Paging = typeof Paging.Type;
+
+export const FilesInfoResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  comments: Schema.optionalKey(Schema.Array(Comment)),
+  content: Schema.optionalKey(Schema.String),
+  content_highlight_css: Schema.optionalKey(Schema.String),
+  content_highlight_html: Schema.optionalKey(Schema.String),
+  content_highlight_html_truncated: Schema.optionalKey(Schema.Boolean),
+  content_html: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  file: Schema.Json,
+  is_truncated: Schema.optionalKey(Schema.Boolean),
+  needed: Schema.optionalKey(Schema.String),
+  paging: Schema.optionalKey(Paging),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type FilesInfoResponse = typeof FilesInfoResponse.Type;
 
 export const OAuthV2AccessArguments = Schema.Struct({
   /** The code_verifier param used to generate the code_challenge originally. Used for PKCE. */
@@ -494,6 +1380,210 @@ export const OauthV2AccessResponse = Schema.Struct({
   warning: Schema.optionalKey(Schema.String),
 });
 export type OauthV2AccessResponse = typeof OauthV2AccessResponse.Type;
+
+export const ReactionsAddArguments = Schema.Struct({
+  /** Channel where the message was posted. */
+  channel: Schema.String,
+  /** Timestamp of the message. */
+  timestamp: Schema.String,
+  /** Reaction (emoji) name. */
+  name: Schema.String,
+});
+export type ReactionsAddArguments = typeof ReactionsAddArguments.Type;
+
+export const ReactionsAddResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ReactionsAddResponse = typeof ReactionsAddResponse.Type;
+
+export const ReactionsRemoveArguments = Schema.Struct({
+  /** Reaction (emoji) name. */
+  name: Schema.String,
+  /** Channel where the message was posted. */
+  channel: Schema.optionalKey(Schema.String),
+  /** Timestamp of the message. */
+  timestamp: Schema.optionalKey(Schema.String),
+  /** Encoded file ID. */
+  file: Schema.optionalKey(Schema.Json),
+  /** Encoded file comment ID. */
+  file_comment: Schema.optionalKey(Schema.String),
+});
+export type ReactionsRemoveArguments = typeof ReactionsRemoveArguments.Type;
+
+export const ReactionsRemoveResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type ReactionsRemoveResponse = typeof ReactionsRemoveResponse.Type;
+
+export const SearchFilesArguments = Schema.Struct({
+  /** Number of items to return per page. Defaults to `20` */
+  count: Schema.optionalKey(Schema.Finite),
+  /** Page number of results to return. Defaults to `1`. */
+  page: Schema.optionalKey(Schema.Finite),
+  /** Search query. */
+  query: Schema.String,
+  /** Set to `true` to enable query highlight markers. Defaults to `false`. */
+  highlight: Schema.optionalKey(Schema.Boolean),
+  /** Return matches sorted by either `score` or `timestamp`. Defaults to `score`. */
+  sort: Schema.optionalKey(Schema.Literals(["score", "timestamp"])),
+  /** If using an org token, `team_id` is required. */
+  team_id: Schema.optionalKey(Schema.String),
+  /** Change sort direction to ascending (`asc`) or descending (`desc`). Defaults to `desc`. */
+  sort_dir: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+});
+export type SearchFilesArguments = typeof SearchFilesArguments.Type;
+
+export const SearchFilesResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  files: Schema.optionalKey(Schema.Json),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  query: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type SearchFilesResponse = typeof SearchFilesResponse.Type;
+
+export const SearchMessagesArguments = Schema.Struct({
+  /** Number of items to return per page. Defaults to `20` */
+  count: Schema.optionalKey(Schema.Finite),
+  /** Page number of results to return. Defaults to `1`. */
+  page: Schema.optionalKey(Schema.Finite),
+  /** Search query. */
+  query: Schema.String,
+  /** Set to `true` to enable query highlight markers. Defaults to `false`. */
+  highlight: Schema.optionalKey(Schema.Boolean),
+  /** Return matches sorted by either `score` or `timestamp`. Defaults to `score`. */
+  sort: Schema.optionalKey(Schema.Literals(["score", "timestamp"])),
+  /** If using an org token, `team_id` is required. */
+  team_id: Schema.optionalKey(Schema.String),
+  /** Change sort direction to ascending (`asc`) or descending (`desc`). Defaults to `desc`. */
+  sort_dir: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+  /** Paginate through collections of data by setting the `cursor` parameter to `*` for the first "page"
+   * or a `next_cursor` attribute returned by a previous request's `response_metadata`.
+   * Use the `count` parameter to set the number of items to return per page rather than `limit`. */
+  cursor: Schema.optionalKey(Schema.String),
+});
+export type SearchMessagesArguments = typeof SearchMessagesArguments.Type;
+
+export const Channel3 = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  is_archived: Schema.optionalKey(Schema.Boolean),
+  is_channel: Schema.optionalKey(Schema.Boolean),
+  is_ext_shared: Schema.optionalKey(Schema.Boolean),
+  is_file: Schema.optionalKey(Schema.Boolean),
+  is_group: Schema.optionalKey(Schema.Boolean),
+  is_im: Schema.optionalKey(Schema.Boolean),
+  is_mpim: Schema.optionalKey(Schema.Boolean),
+  is_org_shared: Schema.optionalKey(Schema.Boolean),
+  is_pending_ext_shared: Schema.optionalKey(Schema.Boolean),
+  is_private: Schema.optionalKey(Schema.Boolean),
+  is_shared: Schema.optionalKey(Schema.Boolean),
+  name: Schema.optionalKey(Schema.String),
+  name_normalized: Schema.optionalKey(Schema.String),
+  pending_shared: Schema.optionalKey(Schema.Array(Schema.String)),
+  user: Schema.optionalKey(Schema.String),
+});
+export type Channel3 = typeof Channel3.Type;
+
+export const Match = Schema.Struct({
+  attachments: Schema.optionalKey(Schema.Json),
+  blocks: Schema.optionalKey(Schema.Json),
+  channel: Schema.optionalKey(Channel3),
+  db_message: Schema.optionalKey(Schema.Json),
+  files: Schema.optionalKey(Schema.Json),
+  iid: Schema.optionalKey(Schema.String),
+  is_mpim: Schema.optionalKey(Schema.Boolean),
+  no_reactions: Schema.optionalKey(Schema.Boolean),
+  permalink: Schema.optionalKey(Schema.String),
+  previous: Schema.optionalKey(Schema.Json),
+  previous_2: Schema.optionalKey(Schema.Json),
+  score: Schema.optionalKey(Schema.Finite),
+  team: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  ts: Schema.optionalKey(Schema.String),
+  type: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.String),
+  username: Schema.optionalKey(Schema.String),
+});
+export type Match = typeof Match.Type;
+
+export const Pagination = Schema.Struct({
+  first: Schema.optionalKey(Schema.Finite),
+  last: Schema.optionalKey(Schema.Finite),
+  page: Schema.optionalKey(Schema.Finite),
+  page_count: Schema.optionalKey(Schema.Finite),
+  per_page: Schema.optionalKey(Schema.Finite),
+  total_count: Schema.optionalKey(Schema.Finite),
+});
+export type Pagination = typeof Pagination.Type;
+
+export const Paging2 = Schema.Struct({
+  count: Schema.optionalKey(Schema.Finite),
+  page: Schema.optionalKey(Schema.Finite),
+  pages: Schema.optionalKey(Schema.Finite),
+  total: Schema.optionalKey(Schema.Finite),
+});
+export type Paging2 = typeof Paging2.Type;
+
+export const Messages = Schema.Struct({
+  matches: Schema.optionalKey(Schema.Array(Match)),
+  pagination: Schema.optionalKey(Pagination),
+  paging: Schema.optionalKey(Paging2),
+  total: Schema.optionalKey(Schema.Finite),
+});
+export type Messages = typeof Messages.Type;
+
+export const SearchMessagesResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  messages: Schema.optionalKey(Messages),
+  needed: Schema.optionalKey(Schema.String),
+  provided: Schema.optionalKey(Schema.String),
+  query: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type SearchMessagesResponse = typeof SearchMessagesResponse.Type;
 
 export const UsersInfoArguments = Schema.Struct({
   /** User to get info on. */
@@ -741,6 +1831,89 @@ export const UsersListResponse = Schema.Struct({
   warning: Schema.optionalKey(Schema.String),
 });
 export type UsersListResponse = typeof UsersListResponse.Type;
+
+export const UsersProfileGetArguments = Schema.Struct({
+  /** Include labels for each ID in custom profile fields.
+   * Using this parameter will heavily rate-limit your requests and is not recommended. Defaults to `false`. */
+  include_labels: Schema.optionalKey(Schema.Boolean),
+  /** User to retrieve profile info for. */
+  user: Schema.optionalKey(Schema.String),
+});
+export type UsersProfileGetArguments = typeof UsersProfileGetArguments.Type;
+
+export const ExternalPhoto = Schema.Struct({});
+export type ExternalPhoto = typeof ExternalPhoto.Type;
+
+export const Field = Schema.Struct({
+  alt: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(Schema.String),
+  value: Schema.optionalKey(Schema.String),
+});
+export type Field = typeof Field.Type;
+
+export const StatusEmojiDisplayInfo3 = Schema.Struct({
+  display_alias: Schema.optionalKey(Schema.String),
+  display_url: Schema.optionalKey(Schema.String),
+  emoji_name: Schema.optionalKey(Schema.String),
+  unicode: Schema.optionalKey(Schema.String),
+});
+export type StatusEmojiDisplayInfo3 = typeof StatusEmojiDisplayInfo3.Type;
+
+export const Profile3 = Schema.Struct({
+  always_active: Schema.optionalKey(Schema.Boolean),
+  avatar_hash: Schema.optionalKey(Schema.String),
+  display_name: Schema.optionalKey(Schema.String),
+  display_name_normalized: Schema.optionalKey(Schema.String),
+  email: Schema.optionalKey(Schema.String),
+  fields: Schema.optionalKey(Schema.StructWithRest(Schema.Struct({}), [Schema.Record(Schema.String, Field)])),
+  first_name: Schema.optionalKey(Schema.String),
+  huddle_state: Schema.optionalKey(Schema.String),
+  huddle_state_expiration_ts: Schema.optionalKey(Schema.Finite),
+  image_1024: Schema.optionalKey(Schema.String),
+  image_192: Schema.optionalKey(Schema.String),
+  image_24: Schema.optionalKey(Schema.String),
+  image_32: Schema.optionalKey(Schema.String),
+  image_48: Schema.optionalKey(Schema.String),
+  image_512: Schema.optionalKey(Schema.String),
+  image_72: Schema.optionalKey(Schema.String),
+  image_original: Schema.optionalKey(Schema.String),
+  is_custom_image: Schema.optionalKey(Schema.Boolean),
+  last_name: Schema.optionalKey(Schema.String),
+  phone: Schema.optionalKey(Schema.String),
+  pronouns: Schema.optionalKey(Schema.String),
+  real_name: Schema.optionalKey(Schema.String),
+  real_name_normalized: Schema.optionalKey(Schema.String),
+  skype: Schema.optionalKey(Schema.String),
+  start_date: Schema.optionalKey(Schema.String),
+  status_clear_on_focus_end: Schema.optionalKey(Schema.Boolean),
+  status_emoji: Schema.optionalKey(Schema.String),
+  status_emoji_display_info: Schema.optionalKey(Schema.Array(StatusEmojiDisplayInfo3)),
+  status_emoji_url: Schema.optionalKey(Schema.String),
+  status_expiration: Schema.optionalKey(Schema.Finite),
+  status_text: Schema.optionalKey(Schema.String),
+  status_text_canonical: Schema.optionalKey(Schema.String),
+  title: Schema.optionalKey(Schema.String),
+});
+export type Profile3 = typeof Profile3.Type;
+
+export const UsersProfileGetResponse = Schema.Struct({
+  ok: Schema.Boolean,
+  response_metadata: Schema.optionalKey(Schema.Struct({
+    warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+    next_cursor: Schema.optionalKey(Schema.String),
+    scopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    acceptedScopes: Schema.optionalKey(Schema.Array(Schema.String)),
+    retryAfter: Schema.optionalKey(Schema.Finite),
+    messages: Schema.optionalKey(Schema.Array(Schema.String)),
+  })),
+  error: Schema.optionalKey(Schema.String),
+  external_photo: Schema.optionalKey(ExternalPhoto),
+  needed: Schema.optionalKey(Schema.String),
+  profile: Profile3,
+  provided: Schema.optionalKey(Schema.String),
+  warning: Schema.optionalKey(Schema.String),
+});
+export type UsersProfileGetResponse = typeof UsersProfileGetResponse.Type;
 
 export const AppsConnectionsOpenPayload = Schema.Struct({});
 export type AppsConnectionsOpenPayload = typeof AppsConnectionsOpenPayload.Type;

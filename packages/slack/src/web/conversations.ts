@@ -4,6 +4,17 @@ import * as Effect from "effect/Effect";
 import * as Endpoint from "../endpoint.ts";
 import * as Schemas from "./schemas.ts";
 
+export const historyEndpoint = Endpoint.make({
+  method: "conversations.history",
+  payload: Schemas.ConversationsHistoryArguments,
+  success: Schemas.ConversationsHistoryResponse,
+});
+
+/** `conversations.history`: Fetches a conversation's history of messages and events. */
+export const history = Effect.fn("Slack.Conversations.history")(function* (payload: Schemas.ConversationsHistoryArguments) {
+  return yield* Endpoint.execute(historyEndpoint, payload);
+});
+
 export const infoEndpoint = Endpoint.make({
   method: "conversations.info",
   payload: Schemas.ConversationsInfoArguments,
@@ -13,6 +24,17 @@ export const infoEndpoint = Endpoint.make({
 /** `conversations.info`: Retrieve information about a conversation. */
 export const info = Effect.fn("Slack.Conversations.info")(function* (payload: Schemas.ConversationsInfoArguments) {
   return yield* Endpoint.execute(infoEndpoint, payload);
+});
+
+export const listEndpoint = Endpoint.make({
+  method: "conversations.list",
+  payload: Schemas.ConversationsListArguments,
+  success: Schemas.ConversationsListResponse,
+});
+
+/** `conversations.list`: List all channels in a Slack team. */
+export const list = Effect.fn("Slack.Conversations.list")(function* (payload: Schemas.ConversationsListArguments = {}) {
+  return yield* Endpoint.execute(listEndpoint, payload);
 });
 
 export const repliesEndpoint = Endpoint.make({

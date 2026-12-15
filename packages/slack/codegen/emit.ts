@@ -87,7 +87,7 @@ export const family = (source: string, name: string, operations: ReadonlyArray<O
   const renames: Array<string> = [];
   for (const operation of operations) {
     const op = operationOf(operation.method.name);
-    const binding = reserved.has(op) ? `${op}_` : op;
+    const binding = reserved.has(op) ? `${op}Operation` : op;
     if (binding !== op) {
       renames.push(`${binding} as ${op}`);
     }
