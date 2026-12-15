@@ -11,8 +11,6 @@ import type { SlackAccount } from "./HostedAuth.ts";
 
 const Redirect = Schema.Struct({ url: Schema.String });
 const decodeRedirect = Schema.decodeUnknownOption(Redirect);
-const SignInAnswer = Schema.Struct({ userId: Schema.String });
-const decodeSignInAnswer = Schema.decodeUnknownOption(SignInAnswer);
 
 /** Runs a Better Auth promise; its failures are logged here and reach callers as one tag. */
 const call = <A>(operation: string, run: () => Promise<A>) =>
@@ -64,10 +62,16 @@ export const HostedAuthLive = Layer.effect(
       );
       const answer: unknown = result.response;
       const redirect = decodeRedirect(answer);
-      const signedIn = decodeSignInAnswer(answer);
+      const setCookies = result.headers.getSetCookie();
+      // A resumed authorization answers its redirect instead of the user; the new session names the user.
+      const cookie = setCookies.map((value) => value.split(";")[0]).join("; ");
+      const session = yield* call("session", () => auth.instance.api.getSession({ headers: new Headers({ cookie }) }));
+      if (session === null) {
+        return yield* new HostedAuthFailed({ message: "sign-in started no session", operation: "signIn" });
+      }
       return {
-        userId: signedIn._tag === "Some" ? signedIn.value.userId : "",
-        setCookies: result.headers.getSetCookie(),
+        userId: session.user.id,
+        setCookies,
         redirectTo: redirect._tag === "Some" ? absolute(redirect.value.url) : null,
       };
     });
