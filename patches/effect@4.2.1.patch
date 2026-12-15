@@ -1,0 +1,116 @@
+diff --git a/dist/ai/McpServer.js b/dist/ai/McpServer.js
+index 01c89b8755c133fc8b14bd8ef15f387171511391..097afa1b50da834a78251c700f267cfa75c2131b 100644
+--- a/dist/ai/McpServer.js
++++ b/dist/ai/McpServer.js
+@@ -1093,6 +1093,63 @@ export const run = /*#__PURE__*/Effect.fnUntraced(function* (options) {
+     cacheHints
+   }, runtime, "custom");
+ });
++// slack-mcp patch (candidate upstream PR): sessionful Streamable HTTP clients (2025-03-26 to
++// 2025-11-25) get the standalone GET SSE stream the spec allows, carrying resource updates for
++// their `resources/subscribe` URIs and list changes. 2026-07-28 `subscriptions/listen` is untouched.
++// The server loop and the HTTP routes share one ServerRuntime, so listeners are keyed by it.
++// t3code's effect patch (pingdotgg/t3code, patches/effect@4.2.0.patch) was reviewed first: it adds
++// the MCP Events extension and does not cover this transport gap.
++const legacySseListeners = /*#__PURE__*/new WeakMap();
++const legacySseListenersOf = runtime => {
++  let listeners = legacySseListeners.get(runtime);
++  if (listeners === undefined) {
++    listeners = new Set();
++    legacySseListeners.set(runtime, listeners);
++  }
++  return listeners;
++};
++const legacySseStream = (runtime, request) => {
++  const sessionId = request.headers[MCP_SESSION_ID_HEADER];
++  if (sessionId === undefined || !mcpMediaTypes(request.headers["accept"]).includes("text/event-stream")) {
++    return undefined;
++  }
++  const binding = runtime.resolveRequest(-1, request.headers);
++  if (binding === undefined) {
++    return Effect.succeed(McpRuntime.jsonRpcError(404, {
++      code: McpSchema.INVALID_REQUEST_ERROR_CODE,
++      message: "Unknown or expired MCP-Session-Id"
++    }));
++  }
++  const protocol = binding.protocol;
++  const encoder = new TextEncoder();
++  const events = Stream.callback(queue => Effect.acquireRelease(Effect.sync(() => {
++    const listener = item => Queue.offerUnsafe(queue, item);
++    legacySseListenersOf(runtime).add(listener);
++    return listener;
++  }), listener => Effect.sync(() => legacySseListenersOf(runtime).delete(listener)))).pipe(Stream.filter(({
++    notification,
++    listChangeRevision
++  }) => runtime.canDeliver(-1, request.headers, notification, "Info", notification._tag === "ResourceUpdated" ? undefined : listChangeRevision)), Stream.mapEffect(({
++    notification
++  }) => Effect.gen(function* () {
++    const projected = yield* protocol.projectNotification(notification);
++    const rpc = projected === undefined ? undefined : protocol.serverNotificationRpcs.requests.get(projected.tag);
++    if (rpc === undefined) return [];
++    const params = yield* protocol.payloadCodecs(rpc).encode(projected.payload);
++    return [encoder.encode(`data: ${JSON.stringify({
++      jsonrpc: "2.0",
++      method: projected.tag,
++      params
++    })}\n\n`)];
++  }).pipe(Effect.orElseSucceed(() => []))), Stream.flattenIterable);
++  const keepAlive = Stream.tick("15 seconds").pipe(Stream.drop(1), Stream.map(() => encoder.encode(": keepalive\n\n")));
++  return Effect.succeed(HttpServerResponse.stream(Stream.merge(events, keepAlive), {
++    contentType: "text/event-stream",
++    headers: {
++      "cache-control": "no-cache"
++    }
++  }));
++};
+ const runWithRuntime = /*#__PURE__*/Effect.fnUntraced(function* (options, runtime, transport, requestScoped) {
+   const protocol = yield* RpcServer.Protocol;
+   const server = yield* McpServer;
+@@ -1591,6 +1648,12 @@ const runWithRuntime = /*#__PURE__*/Effect.fnUntraced(function* (options, runtim
+         targetClientId,
+         listChangeRevision
+       });
++      if (isHttp) {
++        for (const listener of legacySseListenersOf(runtime)) listener({
++          notification,
++          listChangeRevision
++        });
++      }
+     }
+     const clientIds = yield* patchedProtocol.clientIds;
+     for (const clientId of clientStates.keys()) {
+@@ -2023,9 +2086,10 @@ const addMcpHttpRoutes = /*#__PURE__*/Effect.fnUntraced(function* (options, http
+     }
+   }));
+   const methodNotAllowed = withAllowedOrigin(() => methodNotAllowedResponse);
+-  for (const method of ["GET", "PUT", "PATCH", "OPTIONS"]) {
++  for (const method of ["PUT", "PATCH", "OPTIONS"]) {
+     yield* router.add(method, options.path, methodNotAllowed);
+   }
++  yield* router.add("GET", options.path, withAllowedOrigin(request => legacySseStream(runtime, request) ?? methodNotAllowedResponse));
+   yield* router.add("DELETE", options.path, allowSessionTermination ? withAllowedOrigin(request => runtime.terminateHttpSession(request.headers)) : methodNotAllowed);
+   yield* router.add("POST", options.path, withAllowedOrigin(request => {
+     if (mcpMediaTypes(request.headers["content-type"])[0] !== "application/json") {
+diff --git a/dist/ai/internal/mcpRuntime.js b/dist/ai/internal/mcpRuntime.js
+index dbcee296ac122ea8e5814c6bef638dd867e16a0a..3a6634cb4ab0de68cfcbe68c2dffce540a35bad8 100644
+--- a/dist/ai/internal/mcpRuntime.js
++++ b/dist/ai/internal/mcpRuntime.js
+@@ -455,7 +455,8 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (protocols, maxSess
+                 ...(presence.resources ? {
+                   resources: {
+                     listChanged: true,
+-                    subscribe: httpRequest === undefined
++                    // slack-mcp patch: HTTP sessions subscribe too; McpServer's GET SSE stream delivers the updates.
++                    subscribe: true
+                   }
+                 } : {}),
+                 ...(presence.prompts ? {
+@@ -476,7 +477,7 @@ export const make = /*#__PURE__*/Effect.fnUntraced(function* (protocols, maxSess
+                 initializePayload,
+                 negotiatedProfile: profile,
+                 protocol: protocol,
+-                supportsResourceSubscriptions: httpRequest === undefined && capabilities.resources?.subscribe === true,
++                supportsResourceSubscriptions: capabilities.resources?.subscribe === true,
+                 logLevel: options.defaultLogLevel,
+                 listChangeRevision: options.getListChangeRevision?.() ?? 0
+               };
