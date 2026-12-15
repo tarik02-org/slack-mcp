@@ -159,8 +159,9 @@ export const ToolsLive = SlackTools.toLayer(
       }),
 
       webhooks_create: Effect.fn("Tools.webhooks_create")(function* (params) {
+        const principal = yield* CurrentPrincipal;
         const created = yield* webhooks
-          .create(ownerKey(yield* CurrentPrincipal), {
+          .create(ownerKey(principal), {
             url: params.url,
             format: params.format === "github" ? "GitHub" : "StandardWebhooks",
           })
@@ -173,6 +174,10 @@ export const ToolsLive = SlackTools.toLayer(
           webhook: created.webhook,
           secret_claim_url: created.secret.claimUrl,
           claim_expires_at: created.secret.expiresAt,
+          delivery:
+            principal._tag === "Passthrough"
+              ? "Events reach this webhook while a session of yours with an app token is connected; hosted sign-in delivers always."
+              : "Events reach this webhook whenever they happen.",
         };
       }, internal),
 
