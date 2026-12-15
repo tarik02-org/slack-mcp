@@ -1,0 +1,87 @@
+/**
+ * Socket Mode over `effect/socket`: `apps.connections.open` for a wss url, one WebSocket per
+ * connection, every envelope acknowledged before it is delivered, a new connection on `disconnect`.
+ */
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Socket from "effect/socket/Socket";
+import * as Stream from "effect/Stream";
+
+import * as AppsConnections from "./web/apps-connections.ts";
+
+const envelope = {
+  envelope_id: Schema.String,
+  payload: Schema.Json,
+  accepts_response_payload: Schema.optionalKey(Schema.Boolean),
+  retry_attempt: Schema.optionalKey(Schema.Finite),
+  retry_reason: Schema.optionalKey(Schema.String),
+};
+
+/** A delivery Slack expects acknowledged within three seconds. */
+export const Envelope = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("events_api"), ...envelope }),
+  Schema.Struct({ type: Schema.Literal("interactive"), ...envelope }),
+  Schema.Struct({ type: Schema.Literal("slash_commands"), ...envelope }),
+]);
+export type Envelope = typeof Envelope.Type;
+
+const Frame = Schema.Union([
+  Envelope,
+  Schema.Struct({ type: Schema.Literal("hello") }),
+  Schema.Struct({ type: Schema.Literal("disconnect"), reason: Schema.optionalKey(Schema.String) }),
+]);
+type Frame = typeof Frame.Type;
+
+const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Frame));
+const AckJson = Schema.fromJsonString(Schema.Struct({ envelope_id: Schema.String }));
+const encodeAck = Schema.encodeEffect(AckJson);
+
+const isEnvelope = (frame: Frame): frame is Envelope => frame.type !== "hello" && frame.type !== "disconnect";
+
+/** The envelopes of one connection to `url`; the stream ends when Slack asks to reconnect or closes. */
+export const connection = (url: string) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const socket = yield* Socket.makeWebSocket(url, { openTimeout: Duration.seconds(15) });
+      const writer = yield* socket.writer;
+      const pull = yield* Socket.readerString(socket);
+
+      const handle = Effect.fn("SocketMode.handle")(function* (text: string) {
+        const frame = yield* decodeFrame(text);
+        if (isEnvelope(frame)) {
+          yield* writer.write(yield* encodeAck({ envelope_id: frame.envelope_id }));
+        }
+        return frame;
+      });
+
+      return Stream.fromPull(Effect.succeed(pull)).pipe(
+        Stream.mapEffect((text) =>
+          handle(text).pipe(
+            Effect.catchTag("SchemaError", () =>
+              Effect.as(Effect.logWarning("Socket Mode: unreadable frame"), { type: "hello" as const }),
+            ),
+          ),
+        ),
+        Stream.takeWhile((frame) => frame.type !== "disconnect"),
+        Stream.filter(isEnvelope),
+        Stream.catchTag("SocketError", (error) =>
+          error.reason._tag === "SocketCloseError" ? Stream.empty : Stream.fail(error),
+        ),
+      );
+    }),
+  );
+
+/**
+ * Envelopes for the app whose app-level token the `SlackClient` sends, across reconnects. Fails
+ * only when Slack refuses the token; transport failures reconnect with backoff.
+ */
+export const envelopes = Stream.unwrap(Effect.map(AppsConnections.open(), (opened) => connection(opened.url))).pipe(
+  Stream.repeat(Schedule.forever),
+  Stream.retry(($) =>
+    $(Schedule.min([Schedule.exponential(Duration.seconds(1)), Schedule.spaced(Duration.seconds(30))])).pipe(
+      Schedule.while(({ input }) => input._tag !== "SlackUnauthorized" && input._tag !== "SlackForbidden"),
+    ),
+  ),
+);
