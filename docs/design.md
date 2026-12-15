@@ -339,7 +339,7 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
 - **Packaging** **[done]**: `vp pack` bundles the server and every dependency into one
   `dist/server.mjs` (~6.7 MB; Better Auth's lazily loaded dialects are inlined) that runs with
   `node`; `pack:exe` wraps it into a Node SEA single binary (`build/server`, Linux x64 in CI).
-- **Image** **[done]**: the Dockerfile builds the bundle and ships only `server.mjs` on `node:26-slim`.
+- **Image** **[done]**: the Dockerfile builds the bundle and ships only `server.mjs` on `node:26.13.1-slim`, pinned by digest like the Dockerfile frontend.
 - One replica (SQLite), one pod via Flux: `Deployment` (`Recreate`), PVC for `/data`, `ConfigMap`
   with `config.yaml`, `Secret`s as files (`!file`) and env (`!env`), `GET /healthz` probes. Hosting
   (DNS, ingress, TLS, Alchemy) comes later.
@@ -347,7 +347,7 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
 ## 13. CI and release **[done; needs a GitHub remote to run]**
 
 Workflows in `.github/workflows/`, each job with its own least-privilege `permissions` (workflow
-default `{}`), named steps, actions pinned to their major. Shared setup is the composite action
+default `{}`), named steps, actions pinned to full commit SHAs (version in a comment), runners to OS versions. Shared setup is the composite action
 `.github/actions/setup` (mise toolchain from `mise.toml`, cached pnpm store, `pnpm install`);
 anything longer than a line or two is a script in `scripts/ci/` (shellchecked in CI). `vp check`
 formats the YAML too.
