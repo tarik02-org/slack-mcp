@@ -6,6 +6,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { AuthDatabase } from "./AuthDatabase.ts";
 import { makeBetterAuth } from "./better-auth.ts";
 import { HostedAuth, HostedAuthFailed } from "./HostedAuth.ts";
 import type { SlackAccount } from "./HostedAuth.ts";
@@ -42,7 +43,7 @@ export const HostedAuthLive = Layer.effect(
   HostedAuth,
   Effect.gen(function* () {
     const config = yield* ServerConfig;
-    const { authSecret, encryptionKey, database, publicUrl } = config.server;
+    const { authSecret, encryptionKey, publicUrl } = config.server;
     if (config.apps.length === 0 || authSecret === undefined || encryptionKey === undefined) {
       return HostedAuth.of({
         enabled: false,
@@ -54,10 +55,8 @@ export const HostedAuthLive = Layer.effect(
       });
     }
 
-    const auth = yield* Effect.acquireRelease(
-      Effect.sync(() => makeBetterAuth({ filename: database, publicUrl, secret: Redacted.value(authSecret) })),
-      (made) => Effect.sync(() => made.close()),
-    );
+    const backend = yield* AuthDatabase;
+    const auth = makeBetterAuth({ ...backend, publicUrl, secret: Redacted.value(authSecret) });
     yield* call("migrate", () => auth.migrate()).pipe(Effect.orDie);
     const absolute = (url: string) => new URL(url, publicUrl).href;
 

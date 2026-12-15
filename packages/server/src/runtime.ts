@@ -2,6 +2,7 @@
 import * as Layer from "effect/Layer";
 import * as RateLimiter from "effect/persistence/RateLimiter";
 
+import { AuthDatabaseNode } from "./auth/AuthDatabaseNode.ts";
 import { HostedAuthLive } from "./auth/HostedAuthLive.ts";
 import { PassthroughAuthLive } from "./auth/PassthroughAuthLive.ts";
 import { UserTokensLive } from "./auth/UserTokensLive.ts";
@@ -39,6 +40,7 @@ export const ServicesLive = SubscriptionsLive.pipe(
     ),
   ),
   Layer.provideMerge(UserTokensLive),
+  Layer.provideMerge(AuthDatabaseNode),
   Layer.provideMerge(Layer.mergeAll(SecretBoxLive, EgressClientLive)),
   Layer.provideMerge(StorageLive),
   Layer.provideMerge(RateLimiter.layer),

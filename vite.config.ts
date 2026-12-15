@@ -18,8 +18,8 @@ const effectRules = {
 const platformSeams: ReadonlyArray<string> = [
   // `NodeHttpServer.layer` takes node:http's `createServer`; the entrypoint creates the server it listens on.
   "packages/server/src/main.ts",
-  // Better Auth's Kysely dialect takes a node:sqlite DatabaseSync the caller opens.
-  "packages/server/src/auth/better-auth.ts",
+  // Better Auth takes a node:sqlite DatabaseSync the runtime opens.
+  "packages/server/src/auth/AuthDatabaseNode.ts",
 ];
 
 const packages = ["slack", "server"];

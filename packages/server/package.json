@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@better-auth/cimd": "catalog:",
-    "@better-auth/kysely-adapter": "catalog:",
     "@better-auth/mcp": "catalog:",
     "@better-auth/oauth-provider": "catalog:",
     "@effect/platform-node": "catalog:",
@@ -25,7 +24,6 @@
     "effect": "catalog:",
     "html-escaper": "catalog:",
     "ipaddr.js": "catalog:",
-    "kysely": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

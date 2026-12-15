@@ -1,25 +1,21 @@
 /**
- * Platform seam: Better Auth on Kysely's `NodeSqliteDialect`, which takes a `node:sqlite`
- * `DatabaseSync` the caller opens. It shares the SQLite file with the Effect client (WAL).
+ * Better Auth on the database the runtime provides (`AuthDatabase`): a `node:sqlite` `DatabaseSync`
+ * sharing the SQLite file with the Effect client, or a D1 binding.
  *
  * Slack OAuth is the only sign-in: the `slack-sign-in` endpoint (server-only) creates or links the
  * Better Auth user of a Slack identity and starts its session. Given the signed `oauth_query` of
  * an MCP authorization, the OAuth provider resumes that authorization right after sign-in.
  */
-import { DatabaseSync } from "node:sqlite";
-
 import { cimd } from "@better-auth/cimd";
-import { fetchClientMetadataResource } from "@better-auth/cimd/node";
-import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { mcp, requireMcpAuth } from "@better-auth/mcp";
+import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { getMigrations } from "better-auth/db/migration";
 import { jwt } from "better-auth/plugins";
 import * as Schema from "effect/Schema";
-import { Kysely } from "kysely";
 
 export const SignInBody = Schema.Struct({
   /** `slack:<app id>`. */
@@ -71,21 +67,23 @@ const slackSignIn = () =>
     },
   }) satisfies BetterAuthPlugin;
 
-export interface BetterAuthOptions {
-  readonly filename: string;
+export interface MakeBetterAuth {
+  /** A `node:sqlite` `DatabaseSync` or a D1 binding; Better Auth picks the dialect. */
+  readonly database: BetterAuthOptions["database"];
+  /** CIMD metadata fetch with the runtime's SSRF guard (resolve once, pin, no redirects). */
+  readonly fetchClientMetadataResource: ClientMetadataResourceFetch;
   readonly publicUrl: string;
   readonly secret: string;
 }
 
 export const mcpResource = (publicUrl: string) => new URL("/mcp", publicUrl).href;
 
-export const makeBetterAuth = (options: BetterAuthOptions) => {
-  const database = new DatabaseSync(options.filename, { timeout: 5_000 });
+export const makeBetterAuth = (options: MakeBetterAuth) => {
   const instance = betterAuth({
     appName: "slack-mcp",
     baseURL: options.publicUrl,
     secret: options.secret,
-    database: { db: new Kysely({ dialect: new NodeSqliteDialect({ database }) }), type: "sqlite", transaction: true },
+    database: options.database,
     emailAndPassword: { enabled: false },
     plugins: [
       jwt(),
@@ -97,7 +95,7 @@ export const makeBetterAuth = (options: BetterAuthOptions) => {
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
       }),
-      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+      cimd({ fetchClientMetadataResource: options.fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
       slackSignIn(),
     ],
   });
@@ -122,7 +120,6 @@ export const makeBetterAuth = (options: BetterAuthOptions) => {
         );
         handler(request).then((response) => resolve({ rejection: response }), reject);
       }),
-    close: () => database.close(),
   };
 };
 
