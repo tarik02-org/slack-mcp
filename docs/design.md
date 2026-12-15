@@ -136,6 +136,11 @@ webhooks:
   { egress: { allow: [{ cidr | host, allowHttp }] }, retry: { maxAttempts, initialDelaySeconds, deactivateAfter } }
 ```
 
+**Access** **[done]**: `access: { teams, users }` admits only the listed workspaces and Slack users
+(empty lists do not restrict), in every mode: at Slack sign-in, before an account is created, and
+on every MCP request (403 `access_denied`), so removing someone takes effect at once; stdio refuses
+to start for an unlisted `SLACK_USER_TOKEN`.
+
 **Token rotation** **[done]**: a hosted user's rotating token (`xoxe.xoxp-`, 12 hours) is refreshed
 with `oauth.v2.access` (`grant_type=refresh_token`) when used within 5 minutes of expiry, one refresh
 per user at a time (refresh tokens are single-use); the new pair is sealed and stored. If the refresh

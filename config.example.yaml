@@ -25,6 +25,9 @@ apps: []
 #    # A chosen footer is forced; leave `footer` out to let clients set their own text (`clientOverride`).
 #    attribution: { footer: "*Sent using* {appName}", clientOverride: false }
 
+# Who may use this server (any mode); empty lists do not restrict.
+# access: { teams: [T0123ABCD], users: [U0456EFGH] }
+
 # What this deployment offers; everything is on by default.
 # features: { subscriptions: true, webhooks: true, socketMode: true, deniedTools: [delete_message] }
 

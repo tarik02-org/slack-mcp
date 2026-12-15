@@ -24,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { escape } from "html-escaper";
 
+import { admitted } from "../auth/access.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
 import { accountEmail, signInScopes } from "../auth/hosted-identity.ts";
 import { installationTokenContext } from "../auth/UserTokensLive.ts";
@@ -179,6 +180,10 @@ const callback = Effect.gen(function* () {
   const teamId = exchanged.team?.id;
   if (user?.access_token === undefined || user.id === undefined || teamId === undefined) {
     return yield* failure("Slack granted no user token; the app needs user scopes.");
+  }
+  if (!admitted(config.access, { teamId, userId: user.id })) {
+    yield* Effect.logWarning("sign-in refused by access").pipe(Effect.annotateLogs({ team: teamId, user: user.id }));
+    return yield* failure("This server is not open to your Slack account.", 403);
   }
   const token = Redacted.make(user.access_token);
   const profile = yield* slack(Users.info({ user: user.id }), Credential.Credential.UserToken({ token }));

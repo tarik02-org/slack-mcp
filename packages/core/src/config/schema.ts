@@ -40,6 +40,15 @@ export const AttributionPolicy = Schema.Struct({
 );
 export type AttributionPolicy = typeof AttributionPolicy.Type;
 
+/** Who may use this server, in every mode; an empty list does not restrict. */
+export const Access = Schema.Struct({
+  /** Workspace (team) ids. */
+  teams: Schema.Array(Schema.String).pipe(withDefault([])),
+  /** Slack user ids. */
+  users: Schema.Array(Schema.String).pipe(withDefault([])),
+});
+export type Access = typeof Access.Type;
+
 /** Request and resource limits, for every mode. */
 export const Limits = Schema.Struct({
   /** MCP requests per second per Slack identity (team, user, app): a new token does not reset it. */
@@ -171,6 +180,7 @@ const make = <S extends Schema.Top>(secret: S) => {
     server: Server,
     limits: Limits.pipe(withDefault({})),
     features: Schema.optionalKey(Features),
+    access: Schema.optionalKey(Access),
     apps: Schema.Array(SlackApp).pipe(withDefault([])),
     subscriptions: Subscriptions.pipe(withDefault({})),
     passthrough: Passthrough.pipe(withDefault({})),

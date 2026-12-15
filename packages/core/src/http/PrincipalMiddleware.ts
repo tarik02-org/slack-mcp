@@ -13,6 +13,7 @@ import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
+import { admitted } from "../auth/access.ts";
 import { PassthroughAuth } from "../auth/PassthroughAuth.ts";
 import { RequestLimits } from "../auth/RequestLimits.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
@@ -88,6 +89,12 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
             app: principal.identity.appId ?? "-",
           }),
         );
+        if (!admitted(config.access, principal.identity)) {
+          yield* Effect.logDebug("request refused by access").pipe(
+            Effect.annotateLogs({ team: principal.identity.teamId, user: principal.identity.userId }),
+          );
+          return yield* refuse(403, "access_denied", "this server is not open to your Slack account");
+        }
         yield* limits.identity(principal);
         // The MCP session belongs to the Slack identity that opened it; another credential cannot use it.
         return yield* httpEffect.pipe(

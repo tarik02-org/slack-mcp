@@ -10,12 +10,19 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
+import { admitted } from "@slack-mcp/core/auth/access";
 import { PassthroughAuth } from "@slack-mcp/core/auth/PassthroughAuth";
+import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
 import { CurrentPrincipal } from "@slack-mcp/core/auth/principal";
 import { ClientPreferences } from "@slack-mcp/core/mcp/ClientPreferences";
 import { registrations, serverInfo } from "@slack-mcp/core/mcp/McpLive";
 import { parsePreferences } from "@slack-mcp/core/mcp/preferences";
+
+class AccessDenied extends Schema.TaggedError<AccessDenied, { readonly brand: unique symbol }>()("AccessDenied", {
+  message: Schema.String,
+}) {}
 
 const preferenceNames = ["tools", "toolsets", "read_only", "attribution"];
 
@@ -28,6 +35,9 @@ const StdioContext = McpServer.middleware<{ provides: CurrentPrincipal | ClientP
       userToken: yield* Config.Redacted("SLACK_USER_TOKEN"),
       appToken: Option.getOrUndefined(appToken),
     });
+    if (!admitted((yield* ServerConfig).access, principal.identity)) {
+      return yield* new AccessDenied({ message: "this server is not open to the Slack account of SLACK_USER_TOKEN" });
+    }
     const settings = new Map<string, string>();
     for (const name of preferenceNames) {
       const value = yield* Config.option(Config.String(`SLACK_MCP_${name.toUpperCase()}`));
