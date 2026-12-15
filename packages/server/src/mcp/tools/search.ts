@@ -1,0 +1,180 @@
+/** Search: messages and files through Slack search, channels and people through cached lists. */
+import * as Conversations from "@slack-mcp/slack/web/conversations";
+import { SearchFilesResponse, SearchMessagesResponse } from "@slack-mcp/slack/web/schemas";
+import * as Search from "@slack-mcp/slack/web/search";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { CurrentPrincipal } from "../../auth/principal.ts";
+import { MemberDirectory } from "../../mentions/MemberDirectory.ts";
+import { asJson } from "./common.ts";
+import { ToolFailure } from "./failure.ts";
+import { SlackCalls } from "./SlackCalls.ts";
+
+const dependencies = [CurrentPrincipal];
+const SearchParams = Schema.Struct({
+  query: Schema.String.annotate({
+    description: "Slack search syntax: words, `in:#channel`, `from:@user`, `before:`/`after:` dates, `has:link`.",
+  }),
+  count: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+  page: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  sort: Schema.optionalKey(Schema.Literals(["score", "timestamp"])),
+});
+const FindParams = Schema.Struct({
+  query: Schema.String.annotate({ description: "Part of the name, case-insensitive." }),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+});
+
+export const SearchMessages = Tool.make("search_messages", {
+  description: "Search messages you can see (needs search:read). Results are Slack's matches with permalinks.",
+  parameters: SearchParams,
+  success: Schema.Struct({ messages: Schema.Json }),
+  failure: ToolFailure,
+  dependencies,
+}).annotate(Tool.Readonly, true);
+
+export const SearchFiles = Tool.make("search_files", {
+  description: "Search files you can see (needs search:read).",
+  parameters: SearchParams,
+  success: Schema.Struct({ files: Schema.Json }),
+  failure: ToolFailure,
+  dependencies,
+}).annotate(Tool.Readonly, true);
+
+const ChannelMatch = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  is_private: Schema.Boolean,
+  is_member: Schema.Boolean,
+  topic: Schema.String,
+  purpose: Schema.String,
+  num_members: Schema.NullOr(Schema.Finite),
+});
+
+export const SearchChannels = Tool.make("search_channels", {
+  description: "Find public and private channels you can see by name, topic, or purpose.",
+  parameters: Schema.Struct({ ...FindParams.fields, include_archived: Schema.optionalKey(Schema.Boolean) }),
+  success: Schema.Struct({ channels: Schema.Array(ChannelMatch) }),
+  failure: ToolFailure,
+  dependencies,
+}).annotate(Tool.Readonly, true);
+
+const UserMatch = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  display_name: Schema.String,
+  real_name: Schema.String,
+  title: Schema.String,
+  is_bot: Schema.Boolean,
+});
+
+export const SearchUsers = Tool.make("search_users", {
+  description: "Find people by handle, display name, real name, or title.",
+  parameters: FindParams,
+  success: Schema.Struct({ users: Schema.Array(UserMatch) }),
+  failure: ToolFailure,
+  dependencies,
+}).annotate(Tool.Readonly, true);
+
+export const SearchTools = Toolkit.make(SearchMessages, SearchFiles, SearchChannels, SearchUsers);
+
+const messagesJson = asJson(SearchMessagesResponse);
+const filesJson = asJson(SearchFilesResponse);
+/** Pages of `conversations.list` read per search; very large workspaces are searched partly. */
+const maxChannelPages = 10;
+
+export const SearchToolsLive = SearchTools.toLayer(
+  Effect.gen(function* () {
+    const slack = yield* SlackCalls;
+    const members = yield* MemberDirectory;
+
+    return SearchTools.of({
+      search_messages: Effect.fn("Tools.search_messages")(function* (params) {
+        const answer = yield* slack.run(
+          yield* CurrentPrincipal,
+          Search.messages({
+            query: params.query,
+            count: params.count ?? 20,
+            ...(params.page === undefined ? {} : { page: params.page }),
+            ...(params.sort === undefined ? {} : { sort: params.sort }),
+          }),
+        );
+        return { messages: (yield* messagesJson(answer)).messages ?? null };
+      }),
+
+      search_files: Effect.fn("Tools.search_files")(function* (params) {
+        const answer = yield* slack.run(
+          yield* CurrentPrincipal,
+          Search.files({
+            query: params.query,
+            count: params.count ?? 20,
+            ...(params.page === undefined ? {} : { page: params.page }),
+            ...(params.sort === undefined ? {} : { sort: params.sort }),
+          }),
+        );
+        return { files: (yield* filesJson(answer)).files ?? null };
+      }),
+
+      search_channels: Effect.fn("Tools.search_channels")(function* (params) {
+        const principal = yield* CurrentPrincipal;
+        const needle = params.query.toLowerCase();
+        const limit = params.limit ?? 20;
+        const found: Array<typeof ChannelMatch.Type> = [];
+        let cursor: string | undefined;
+        for (let page = 0; page < maxChannelPages && found.length < limit; page++) {
+          const answer = yield* slack.run(
+            principal,
+            Conversations.list({
+              limit: 1000,
+              types: "public_channel,private_channel",
+              exclude_archived: params.include_archived !== true,
+              ...(cursor === undefined ? {} : { cursor }),
+            }),
+          );
+          for (const channel of answer.channels) {
+            const text = [channel.name, channel.topic?.value, channel.purpose?.value].join(" ").toLowerCase();
+            if (channel.id !== undefined && text.includes(needle)) {
+              found.push({
+                id: channel.id,
+                name: channel.name ?? "",
+                is_private: channel.is_private === true,
+                is_member: channel.is_member === true,
+                topic: channel.topic?.value ?? "",
+                purpose: channel.purpose?.value ?? "",
+                num_members: channel.num_members ?? null,
+              });
+            }
+          }
+          cursor = answer.response_metadata?.next_cursor;
+          if (cursor === undefined || cursor === "") {
+            break;
+          }
+        }
+        return { channels: found.slice(0, limit) };
+      }),
+
+      search_users: Effect.fn("Tools.search_users")(function* (params) {
+        const directory = yield* Effect.flatMap(slack.userToken(yield* CurrentPrincipal), members.forToken);
+        const needle = params.query.toLowerCase();
+        const users = directory.members
+          .filter((member) =>
+            [member.name, member.displayName, member.realName, member.title].some((field) =>
+              field.toLowerCase().includes(needle),
+            ),
+          )
+          .slice(0, params.limit ?? 20)
+          .map((member) => ({
+            id: member.id,
+            name: member.name,
+            display_name: member.displayName,
+            real_name: member.realName,
+            title: member.title,
+            is_bot: member.isBot,
+          }));
+        return { users };
+      }),
+    });
+  }),
+);

@@ -21,6 +21,8 @@ const platformSeams: ReadonlyArray<string> = [
   // Webhooks connect to the address the egress policy checked (DNS-rebinding defence): node:dns resolves,
   // and an undici dispatcher pins the connection, which Effect's HttpClient cannot express.
   "packages/server/src/webhook/egress-transport.ts",
+  // Better Auth's Kysely dialect takes a node:sqlite DatabaseSync the caller opens.
+  "packages/server/src/auth/better-auth.ts",
 ];
 
 const packages = ["slack", "server"];

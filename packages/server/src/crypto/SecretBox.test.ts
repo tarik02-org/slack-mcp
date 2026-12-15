@@ -17,6 +17,7 @@ const config = (encryptionKey: string | undefined) =>
       port: 8080,
       database: ":memory:",
       slackApiUrl: "https://slack.com/api/",
+      slackAuthorizeUrl: "https://slack.com/oauth/v2/authorize",
       ...(encryptionKey === undefined ? {} : { encryptionKey: Redacted.make(encryptionKey) }),
     },
     apps: [],
@@ -27,6 +28,7 @@ const config = (encryptionKey: string | undefined) =>
       attribution: { footer: "x" },
     },
     webhooks: { egress: { allow: [] }, retry: { maxAttempts: 8, initialDelaySeconds: 10, deactivateAfter: 20 } },
+    subscriptions: { backfillDays: 7 },
   } satisfies AppConfig);
 
 const box = (key: string | undefined) =>

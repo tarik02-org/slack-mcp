@@ -4,23 +4,35 @@ import * as Layer from "effect/Layer";
 
 import { PrincipalMiddleware } from "../http/PrincipalMiddleware.ts";
 import { SubscriptionsLive } from "../subscriptions/SubscriptionsLive.ts";
-import { SubscriptionResource } from "./SubscriptionResource.ts";
-import { SlackTools } from "./tools.ts";
-import { ToolsLive } from "./ToolsLive.ts";
+import { SubscriptionEvent, SubscriptionResource } from "./SubscriptionEvents.ts";
+import { CanvasTools, CanvasToolsLive } from "./tools/canvases.ts";
+import { FileTools, FileToolsLive } from "./tools/files.ts";
+import { MessagingTools, MessagingToolsLive } from "./tools/messaging.ts";
+import { ReadingTools, ReadingToolsLive } from "./tools/reading.ts";
+import { SearchTools, SearchToolsLive } from "./tools/search.ts";
+import { SubscriptionTools, SubscriptionToolsLive } from "./tools/subscriptions.ts";
+import { WebhookTools, WebhookToolsLive } from "./tools/webhooks.ts";
 
 const Registrations = Layer.mergeAll(
-  McpServer.toolkit(SlackTools).pipe(Layer.provide(ToolsLive)),
+  McpServer.toolkit(MessagingTools).pipe(Layer.provide(MessagingToolsLive)),
+  McpServer.toolkit(ReadingTools).pipe(Layer.provide(ReadingToolsLive)),
+  McpServer.toolkit(SearchTools).pipe(Layer.provide(SearchToolsLive)),
+  McpServer.toolkit(CanvasTools).pipe(Layer.provide(CanvasToolsLive)),
+  McpServer.toolkit(FileTools).pipe(Layer.provide(FileToolsLive)),
+  McpServer.toolkit(SubscriptionTools).pipe(Layer.provide(SubscriptionToolsLive)),
+  McpServer.toolkit(WebhookTools).pipe(Layer.provide(WebhookToolsLive)),
   SubscriptionResource,
+  SubscriptionEvent,
 ).pipe(Layer.provide(SubscriptionsLive));
 
 /**
- * Streamable HTTP at `/mcp`. Pushes reach clients through `2026-07-28` `subscriptions/listen`;
- * Effect's HTTP transport has no GET SSE stream, so earlier revisions read the resource instead.
+ * Streamable HTTP at `/mcp`. Pushes: `2026-07-28` `subscriptions/listen` and the Events extension;
+ * earlier revisions `resources/subscribe` plus the GET SSE stream (patched into Effect).
  */
 export const McpLive = McpServer.layerHttp({
   name: "slack-mcp",
   version: "0.0.0",
-  description: "Slack: messages with full mrkdwn and Block Kit, and live subscriptions to threads.",
+  description: "Slack with full mrkdwn and Block Kit, search, canvases, files, subscriptions, and webhooks.",
   path: "/mcp",
   protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
   allowSessionTermination: true,

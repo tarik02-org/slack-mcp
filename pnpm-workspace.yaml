@@ -2,6 +2,12 @@ packages:
   - packages/*
 
 catalog:
+  "@better-auth/cimd": ^1.7.30
+  "@better-auth/kysely-adapter": ^1.7.30
+  "@better-auth/mcp": ^1.7.30
+  "@better-auth/oauth-provider": ^1.7.30
+  better-auth: ^1.7.30
+  kysely: ^0.29.9
   "@effect/platform-node": ^4.2.1
   # Exact: patches/@effect__sql-sqlite-node@4.2.1.patch (statement-cache row-mode race) applies to this release only.
   "@effect/sql-sqlite-node": 4.2.1

@@ -6,8 +6,9 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Redacted from "effect/Redacted";
-import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
@@ -17,36 +18,31 @@ import { ServerConfig } from "../config/ServerConfig.ts";
 import type { EventCallback } from "../events/event.ts";
 import { EventAuthorizations } from "../events/EventAuthorizations.ts";
 import { EventSource } from "../events/EventSource.ts";
+import type { EventFeed } from "../events/EventSource.ts";
 import { route } from "../events/subscription.ts";
-import type { Filters, ThreadMemory, Viewer } from "../events/subscription.ts";
-import { isoAt } from "../timestamp.ts";
+import { SubscriptionStore } from "../storage/SubscriptionStore.ts";
 import { Webhooks } from "../webhook/Webhooks.ts";
 import { SubscriptionNotFound, SubscriptionRejected } from "./error.ts";
 import { encodeDeliveredEvent, subscriptionUri } from "./schema.ts";
-import type { DeliveredEvent, EndReason, SubscriptionInfo } from "./schema.ts";
+import type { DeliveredEvent, EndReason, InboxEvent, SubscriptionInfo, SubscriptionRecord } from "./schema.ts";
 import { Subscriptions } from "./Subscriptions.ts";
 import type { SubscribeRequest } from "./Subscriptions.ts";
 
-const defaultLifetime = Duration.hours(1);
+const defaultPassthroughLifetime = Duration.hours(1);
 const maxLifetime = Duration.hours(24);
 /** An ended subscription stays readable this long, so clients can learn why it ended. */
 const tombstoneLifetime = Duration.hours(1);
-const inboxCapacity = 200;
-/** Event ids remembered to drop Slack's redeliveries. */
-const seenCapacity = 10_000;
+/** The inbox keeps this many events per subscription, for this long. */
+const inboxCapacity = 1000;
+const inboxRetention = Duration.hours(24);
+const readLimit = 1000;
+/** Subscriptions of passthrough tokens whose app id `auth.test` did not report. */
+const unknownApp = "-";
 
-interface Entry {
-  readonly info: SubscriptionInfo;
-  readonly owner: string;
-  readonly feedKey: string;
-  readonly viewer: Viewer;
-  readonly filters: Filters;
-  readonly lifetimeMillis: number;
-  readonly expiresAt: number;
-  readonly inbox: ReadonlyArray<DeliveredEvent>;
-  readonly dropped: number;
-  readonly memory: ThreadMemory;
-}
+/** What the live stream of a subscription carries. */
+type LiveItem =
+  | { readonly _tag: "Event"; readonly subscriptionId: string; readonly event: InboxEvent }
+  | { readonly _tag: "Ended"; readonly subscriptionId: string };
 
 const utf8 = new TextEncoder();
 
@@ -56,168 +52,145 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   const eventSource = yield* EventSource;
   const authorizations = yield* EventAuthorizations;
   const webhooks = yield* Webhooks;
+  const store = yield* SubscriptionStore;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
-  const entries = yield* Ref.make(new Map<string, Entry>());
-  const seen = yield* Ref.make(new Set<string>());
-  /** One Socket Mode connection per app token, shared by every subscription that brought it. */
+
   const feeds = yield* FiberMap.make<string>();
+  /** App tokens by feed, for `apps.event.authorizations.list`. */
   const feedTokens = new Map<string, Redacted.Redacted>();
+  /** The client feed each passthrough subscription depends on (in memory: tokens are never stored). */
+  const passthroughFeeds = new Map<string, string>();
+  const live = yield* PubSub.unbounded<LiveItem>();
 
   const notify = (uri: string) => server.notifications["notifications/resources/updated"]({ uri });
 
-  /** Remembers `eventId`; `false` when it was already delivered. */
-  const firstDelivery = (eventId: string) =>
-    Ref.modify(seen, (ids) => {
-      if (ids.has(eventId)) {
-        return [false, ids];
-      }
-      const next = new Set(ids).add(eventId);
-      if (next.size > seenCapacity) {
-        const oldest = next.values().next();
-        if (oldest.done !== true) {
-          next.delete(oldest.value);
-        }
-      }
-      return [true, next];
-    });
+  /** Server-held feeds: every configured app with an event transport. */
+  const configuredFeed = (appId: string): EventFeed | undefined => {
+    const app = config.apps.find((candidate) => candidate.id === appId);
+    return app === undefined || app.events._tag === "None"
+      ? undefined
+      : app.events._tag === "SocketMode"
+        ? { _tag: "SocketMode", appToken: app.events.appToken }
+        : { _tag: "Http", appId: app.id };
+  };
 
-  /** Ends subscriptions: their resources say why, their webhooks get `subscription.ended`. */
-  const end = Effect.fn("Subscriptions.end")(function* (ids: ReadonlyArray<string>, reason: EndReason) {
-    const now = yield* Clock.currentTimeMillis;
-    const ended = yield* Ref.modify(entries, (current) => {
-      const next = new Map(current);
-      const changed: Array<Entry> = [];
-      for (const id of ids) {
-        const entry = current.get(id);
-        if (entry === undefined || entry.info.status === "Ended") {
-          continue;
-        }
-        const expiresAt = now + Duration.toMillis(tombstoneLifetime);
-        const tombstone: Entry = {
-          ...entry,
-          expiresAt,
-          info: { ...entry.info, status: "Ended", endedReason: reason, expiresAt: isoAt(expiresAt) },
-        };
-        next.set(id, tombstone);
-        changed.push(tombstone);
+  const publishWebhook = (webhookId: string, event: Parameters<typeof webhooks.publish>[1]) =>
+    webhooks
+      .publish(webhookId, event)
+      .pipe(Effect.catchTag("StorageError", () => Effect.logWarning("could not queue a webhook delivery")));
+
+  /** Ends subscriptions: their resources say why, streams complete, webhooks get `subscription.ended`. */
+  const end = Effect.fn("Subscriptions.end")(function* (records: ReadonlyArray<SubscriptionRecord>, reason: EndReason) {
+    const forgetAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(tombstoneLifetime);
+    for (const record of records) {
+      if (record.info.status === "Ended") {
+        continue;
       }
-      return [changed, next];
-    });
-    for (const entry of ended) {
-      if (entry.info.sinks.mcp) {
-        yield* notify(entry.info.uri);
+      yield* store.end(record.info.id, reason, forgetAt);
+      passthroughFeeds.delete(record.info.id);
+      yield* PubSub.publish(live, { _tag: "Ended", subscriptionId: record.info.id });
+      if (record.info.sinks.mcp) {
+        yield* notify(record.info.uri);
       }
-      if (entry.info.sinks.webhookId !== null) {
-        yield* webhooks
-          .publish(entry.info.sinks.webhookId, {
-            id: `ended_${entry.info.id}`,
-            type: "subscription.ended",
-            data: { subscriptionId: entry.info.id, reason },
-          })
-          .pipe(Effect.catchTag("StorageError", () => Effect.logWarning("could not queue subscription.ended")));
+      if (record.info.sinks.webhookId !== null) {
+        yield* publishWebhook(record.info.sinks.webhookId, {
+          id: `ended_${record.info.id}`,
+          type: "subscription.ended",
+          data: { subscriptionId: record.info.id, reason },
+        });
       }
     }
     yield* releaseFeeds();
   });
 
+  const deliver = Effect.fn("Subscriptions.deliver")(function* (record: SubscriptionRecord, delivered: DeliveredEvent) {
+    if (record.info.sinks.mcp) {
+      const seq = yield* store.append(record.info.id, delivered, yield* Clock.currentTimeMillis, inboxCapacity);
+      yield* PubSub.publish(live, { _tag: "Event", subscriptionId: record.info.id, event: { seq, delivered } });
+      yield* notify(record.info.uri);
+    }
+    if (record.info.sinks.webhookId !== null) {
+      const data = yield* encodeDeliveredEvent(delivered).pipe(Effect.orDie);
+      yield* publishWebhook(record.info.sinks.webhookId, {
+        id: delivered.eventId,
+        type: `slack.${delivered.event.type}`,
+        data: { subscriptionId: record.info.id, ...data },
+      });
+    }
+  });
+
   const dispatch = Effect.fn("Subscriptions.dispatch")(function* (feedKey: string, callback: EventCallback) {
-    if (!(yield* firstDelivery(callback.event_id))) {
+    if (!(yield* store.firstDelivery(callback.event_id, yield* Clock.currentTimeMillis))) {
       return;
     }
+    const known = yield* store.activeFor(callback.api_app_id, callback.team_id);
+    const unknown = (yield* store.activeFor(unknownApp, callback.team_id)).filter(
+      (record) => passthroughFeeds.get(record.info.id) === feedKey,
+    );
+    const candidates = [...known, ...unknown];
+    if (candidates.length === 0) {
+      return;
+    }
+    const users = new Set(candidates.map((record) => record.userId));
+    const token = feedTokens.get(feedKey);
+    const allowed =
+      token !== undefined
+        ? yield* authorizations.authorizedAmong(token, callback, users)
+        : callback.authorizations === undefined
+          ? users
+          : new Set(callback.authorizations.map((authorization) => authorization.user_id));
+
     const delivered: DeliveredEvent = {
       eventId: callback.event_id,
       eventTime: callback.event_time,
       teamId: callback.team_id,
       event: callback.event,
     };
-    const candidates = [...(yield* Ref.get(entries)).values()].filter(
-      (entry) => entry.feedKey === feedKey && entry.info.status === "Active",
-    );
-    const appToken = feedTokens.get(feedKey);
-    if (candidates.length === 0 || appToken === undefined) {
-      return;
-    }
-    const allowed = yield* authorizations.authorizedAmong(
-      appToken,
-      callback,
-      new Set(candidates.map((entry) => entry.viewer.userId)),
-    );
-
-    const matched = yield* Ref.modify(entries, (current) => {
-      const next = new Map(current);
-      const hits: Array<Entry> = [];
-      for (const [id, entry] of current) {
-        if (
-          entry.feedKey !== feedKey ||
-          entry.info.status !== "Active" ||
-          entry.viewer.teamId !== callback.team_id ||
-          !allowed.has(entry.viewer.userId)
-        ) {
-          continue;
-        }
-        const routed = route(entry.info.target, entry.filters, entry.viewer, entry.memory, callback.event);
-        if (!routed.matched) {
-          next.set(id, { ...entry, memory: routed.memory });
-          continue;
-        }
-        const inbox = entry.info.sinks.mcp ? [...entry.inbox, delivered] : entry.inbox;
-        const overflow = Math.max(0, inbox.length - inboxCapacity);
-        const updated = {
-          ...entry,
-          memory: routed.memory,
-          inbox: inbox.slice(overflow),
-          dropped: entry.dropped + overflow,
-        };
-        next.set(id, updated);
-        hits.push(updated);
+    for (const record of candidates) {
+      if (!allowed.has(record.userId)) {
+        continue;
       }
-      return [hits, next];
-    });
-
-    const data = yield* encodeDeliveredEvent(delivered).pipe(Effect.orDie);
-    for (const entry of matched) {
-      if (entry.info.sinks.mcp) {
-        yield* notify(entry.info.uri);
+      const viewer = { teamId: record.teamId, userId: record.userId };
+      const routed = route(record.info.target, record.filters, viewer, record.memory, callback.event);
+      if (routed.memory !== record.memory) {
+        yield* store.setMemory(record.info.id, routed.memory);
       }
-      if (entry.info.sinks.webhookId !== null) {
-        yield* webhooks
-          .publish(entry.info.sinks.webhookId, {
-            id: callback.event_id,
-            type: `slack.${callback.event.type}`,
-            data: { subscriptionId: entry.info.id, ...data },
-          })
-          .pipe(Effect.catchTag("StorageError", () => Effect.logWarning("could not queue a webhook delivery")));
+      if (routed.matched) {
+        yield* deliver(record, delivered);
       }
     }
   });
 
-  const runFeed = (feedKey: string, appToken: Redacted.Redacted) =>
-    eventSource.events({ _tag: "SocketMode", appToken }).pipe(
-      Stream.runForEach((callback) => dispatch(feedKey, callback)),
+  const runFeed = (feedKey: string, feed: EventFeed) =>
+    eventSource.events(feed).pipe(
+      Stream.runForEach((callback) =>
+        dispatch(feedKey, callback).pipe(
+          Effect.catchTag("StorageError", (error) =>
+            Effect.logError("an event could not be routed").pipe(Effect.annotateLogs({ operation: error.operation })),
+          ),
+        ),
+      ),
       Effect.catchTag("EventFeedFailed", (error) =>
         Effect.logWarning(`event feed ended: ${error.message}`).pipe(
           Effect.annotateLogs({ reason: error.reason }),
-          Effect.andThen(Ref.get(entries)),
-          Effect.flatMap((current) =>
-            end(
-              [...current.values()].filter((entry) => entry.feedKey === feedKey).map((entry) => entry.info.id),
-              "FeedFailed",
+          Effect.andThen(
+            Effect.forEach(
+              [...passthroughFeeds].filter(([, key]) => key === feedKey),
+              ([id]) => store.get(id),
             ),
           ),
+          Effect.flatMap((found) => end(found.flatMap(Option.toArray), "FeedFailed")),
+          Effect.catchTag("StorageError", () => Effect.logError("could not end the subscriptions of a failed feed")),
         ),
       ),
     );
 
-  /** Stops feeds no active subscription uses any more. */
+  /** Stops client feeds no active passthrough subscription uses any more; server-held feeds stay. */
   const releaseFeeds = Effect.fn("Subscriptions.releaseFeeds")(function* () {
-    const used = new Set(
-      [...(yield* Ref.get(entries)).values()]
-        .filter((entry) => entry.info.status === "Active")
-        .map((entry) => entry.feedKey),
-    );
+    const used = new Set(passthroughFeeds.values());
     // Collected first: removing a key while iterating the map would skip entries.
-    const stale = Array.from(feeds, ([key]) => key).filter((key) => !used.has(key));
+    const stale = Array.from(feeds, ([key]) => key).filter((key) => key.startsWith("client:") && !used.has(key));
     for (const key of stale) {
       feedTokens.delete(key);
     }
@@ -225,35 +198,28 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
   });
 
   const owned = Effect.fn("Subscriptions.owned")(function* (principal: Principal, id: string) {
-    const entry = (yield* Ref.get(entries)).get(id);
-    if (entry === undefined || entry.owner !== ownerKey(principal)) {
+    const record = yield* store.get(id);
+    if (Option.isNone(record) || record.value.owner !== ownerKey(principal)) {
       return yield* new SubscriptionNotFound({ message: `no subscription ${id}`, id });
     }
-    return entry;
+    return record.value;
   });
 
   const subscribe = Effect.fn("Subscriptions.subscribe")(function* (principal: Principal, request: SubscribeRequest) {
-    if (principal._tag === "HostedUser") {
-      // TODO(hosted): durable subscriptions with an SQLite inbox.
-      return yield* new SubscriptionRejected({
-        message: "durable subscriptions are not available yet",
-        reason: "HostedUnavailable",
-      });
-    }
-    const appToken = principal.appToken;
-    if (appToken === undefined) {
-      return yield* new SubscriptionRejected({
-        message: "send X-Slack-App-Token (xapp-, connections:write) to receive events",
-        reason: "NoAppToken",
-      });
-    }
     if (!request.sinks.mcp && request.sinks.webhookId === null) {
-      return yield* new SubscriptionRejected({
-        message: "choose MCP notifications, a webhook, or both",
-        reason: "NoSink",
-      });
+      return yield* new SubscriptionRejected({ message: "choose MCP delivery, a webhook, or both", reason: "NoSink" });
     }
     const owner = ownerKey(principal);
+    const appId = principal.identity.appId ?? unknownApp;
+    const serverFeed = configuredFeed(appId);
+    const clientToken = principal._tag === "Passthrough" ? principal.appToken : undefined;
+    if (serverFeed === undefined && clientToken === undefined) {
+      return yield* new SubscriptionRejected(
+        principal._tag === "Passthrough"
+          ? { message: "send X-Slack-App-Token (xapp-, connections:write) to receive events", reason: "NoAppToken" }
+          : { message: "this app has no event transport configured", reason: "NoEventFeed" },
+      );
+    }
     if (request.sinks.webhookId !== null) {
       yield* webhooks
         .get(owner, request.sinks.webhookId)
@@ -263,84 +229,180 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
           ),
         );
     }
-    const current = yield* Ref.get(entries);
-    const live = [...current.values()].filter((entry) => entry.owner === owner && entry.info.status === "Active");
-    if (live.length >= config.passthrough.limits.maxSubscriptions) {
+    const active = (yield* store.listByOwner(owner)).filter((record) => record.info.status === "Active");
+    if (active.length >= config.passthrough.limits.maxSubscriptions) {
       return yield* new SubscriptionRejected({
-        message: `at most ${config.passthrough.limits.maxSubscriptions} subscriptions per token`,
+        message: `at most ${config.passthrough.limits.maxSubscriptions} active subscriptions`,
         reason: "TooManySubscriptions",
       });
     }
 
-    const id = yield* random.uuidV4();
+    const mode = principal._tag === "Passthrough" ? "Passthrough" : "Hosted";
+    const requested = request.ttlMinutes === undefined ? undefined : Duration.minutes(request.ttlMinutes);
+    const lifetime =
+      requested !== undefined
+        ? Duration.min(requested, maxLifetime)
+        : mode === "Passthrough"
+          ? defaultPassthroughLifetime
+          : undefined;
+    const lifetimeMillis = lifetime === undefined ? null : Duration.toMillis(lifetime);
     const now = yield* Clock.currentTimeMillis;
-    const lifetimeMillis = Math.min(
-      request.ttlMinutes === undefined ? Duration.toMillis(defaultLifetime) : request.ttlMinutes * 60_000,
-      Duration.toMillis(maxLifetime),
-    );
-    const expiresAt = now + lifetimeMillis;
-    const feedKey = yield* digest.digestHex(Digest.sha256, utf8.encode(Redacted.value(appToken)));
+    const expiresAt = lifetimeMillis === null ? null : now + lifetimeMillis;
+    const id = yield* random.uuidV4();
     const info: SubscriptionInfo = {
       id,
       uri: subscriptionUri(id),
+      mode,
       target: request.target,
       sinks: request.sinks,
       status: "Active",
       endedReason: null,
-      expiresAt: isoAt(expiresAt),
+      expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
     };
-    yield* Ref.update(entries, (map) =>
-      new Map(map).set(id, {
+    yield* store.insert(
+      {
         info,
         owner,
-        feedKey,
-        viewer: { teamId: principal.identity.teamId, userId: principal.identity.userId },
+        appId,
+        teamId: principal.identity.teamId,
+        userId: principal.identity.userId,
         filters: request.filters,
         lifetimeMillis,
         expiresAt,
-        inbox: [],
-        dropped: 0,
-        memory: [],
-      }),
+        memory: request.memory,
+        readCursor: 0,
+      },
+      now,
     );
-    feedTokens.set(feedKey, appToken);
-    yield* FiberMap.run(feeds, feedKey, { onlyIfMissing: true })(runFeed(feedKey, appToken));
+
+    // The server's own feed for a configured app runs already; otherwise the client's token feeds it.
+    if (serverFeed === undefined && clientToken !== undefined) {
+      const feedKey = `client:${yield* digest.digestHex(Digest.sha256, utf8.encode(Redacted.value(clientToken)))}`;
+      passthroughFeeds.set(id, feedKey);
+      feedTokens.set(feedKey, clientToken);
+      yield* FiberMap.run(feeds, feedKey, { onlyIfMissing: true })(
+        runFeed(feedKey, { _tag: "SocketMode", appToken: clientToken }),
+      );
+    }
     return info;
   });
 
   const unsubscribe = Effect.fn("Subscriptions.unsubscribe")(function* (principal: Principal, id: string) {
-    yield* owned(principal, id);
-    yield* end([id], "Unsubscribed");
+    yield* end([yield* owned(principal, id)], "Unsubscribed");
   });
 
   const list = Effect.fn("Subscriptions.list")(function* (principal: Principal) {
-    const owner = ownerKey(principal);
-    return [...(yield* Ref.get(entries)).values()].filter((entry) => entry.owner === owner).map((entry) => entry.info);
+    return (yield* store.listByOwner(ownerKey(principal))).map((record) => record.info);
   });
 
   const read = Effect.fn("Subscriptions.read")(function* (principal: Principal, id: string) {
-    const entry = yield* owned(principal, id);
-    const expiresAt =
-      entry.info.status === "Active" ? (yield* Clock.currentTimeMillis) + entry.lifetimeMillis : entry.expiresAt;
-    const info = { ...entry.info, expiresAt: isoAt(expiresAt) };
-    yield* Ref.update(entries, (map) => new Map(map).set(id, { ...entry, info, expiresAt, inbox: [], dropped: 0 }));
-    return { subscription: info, events: entry.inbox, dropped: entry.dropped };
+    const record = yield* owned(principal, id);
+    const page = yield* store.readSince(id, record.readCursor, readLimit);
+    const last = page.events.at(-1)?.seq ?? record.readCursor;
+    const extended =
+      record.info.status === "Active" && record.lifetimeMillis !== null
+        ? (yield* Clock.currentTimeMillis) + record.lifetimeMillis
+        : null;
+    yield* store.markRead(id, last, extended);
+    return {
+      subscription: {
+        ...record.info,
+        expiresAt: extended === null ? record.info.expiresAt : new Date(extended).toISOString(),
+      },
+      events: page.events.map((event) => event.delivered),
+      dropped: Math.max(0, page.oldestSeq - record.readCursor - 1),
+    };
+  });
+
+  const poll = Effect.fn("Subscriptions.poll")(function* (
+    principal: Principal,
+    id: string,
+    after: number | null,
+    max: number,
+  ) {
+    yield* owned(principal, id);
+    const head = yield* store.readSince(id, Number.MAX_SAFE_INTEGER, 1);
+    const from = after ?? head.latestSeq;
+    const page = yield* store.readSince(id, from, max);
+    return {
+      events: page.events,
+      cursor: page.events.at(-1)?.seq ?? from,
+      truncated: from < page.oldestSeq - 1,
+      hasMore: page.events.length === max,
+    };
+  });
+
+  const stream = Effect.fn("Subscriptions.stream")(function* (principal: Principal, id: string, after: number | null) {
+    const record = yield* owned(principal, id);
+    // Subscribe before reading the backlog, so nothing published in between is lost; duplicates are cut by seq.
+    const subscription = yield* PubSub.subscribe(live);
+    const head = yield* store.readSince(id, Number.MAX_SAFE_INTEGER, 1);
+    const from = after ?? head.latestSeq;
+    const backlog = yield* store.readSince(id, from, readLimit);
+    let last = backlog.events.at(-1)?.seq ?? from;
+    const liveEvents = Stream.fromSubscription(subscription).pipe(
+      Stream.filter((item) => item.subscriptionId === id),
+      Stream.takeWhile((item): item is Extract<LiveItem, { readonly _tag: "Event" }> => item._tag === "Event"),
+      Stream.map((item) => item.event),
+      Stream.filter((event) => {
+        const fresh = event.seq > last;
+        last = Math.max(last, event.seq);
+        return fresh;
+      }),
+    );
+    return {
+      cursor: from,
+      truncated: from < backlog.oldestSeq - 1,
+      events:
+        record.info.status === "Ended"
+          ? Stream.fromIterable(backlog.events)
+          : Stream.concat(Stream.fromIterable(backlog.events), liveEvents),
+    };
   });
 
   const sweep = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const current = yield* Ref.get(entries);
-    const expired = [...current.values()].filter((entry) => entry.expiresAt <= now);
+    const due = yield* store.due(now);
     yield* end(
-      expired.filter((entry) => entry.info.status === "Active").map((entry) => entry.info.id),
+      due.filter((record) => record.info.status === "Active"),
       "Expired",
     );
-    const gone = new Set(expired.filter((entry) => entry.info.status === "Ended").map((entry) => entry.info.id));
-    yield* Ref.update(entries, (map) => new Map([...map].filter(([id]) => !gone.has(id))));
-  });
+    yield* Effect.forEach(
+      due.filter((record) => record.info.status === "Ended"),
+      (record) => store.remove(record.info.id),
+      { discard: true },
+    );
+    yield* store.prune(now - Duration.toMillis(inboxRetention));
+  }).pipe(Effect.catchTag("StorageError", () => Effect.logError("subscription sweep failed")));
+
+  // A restart loses every client token, so passthrough subscriptions cannot be fed any more.
+  const orphaned = yield* store
+    .endPassthrough("Restarted", (yield* Clock.currentTimeMillis) + Duration.toMillis(tombstoneLifetime))
+    .pipe(Effect.orDie);
+  for (const record of orphaned) {
+    if (record.info.sinks.webhookId !== null) {
+      yield* publishWebhook(record.info.sinks.webhookId, {
+        id: `ended_${record.info.id}`,
+        type: "subscription.ended",
+        data: { subscriptionId: record.info.id, reason: "Restarted" },
+      });
+    }
+  }
+
+  for (const app of config.apps) {
+    const feed = configuredFeed(app.id);
+    if (feed === undefined) {
+      continue;
+    }
+    const key = `app:${app.id}`;
+    if (feed._tag === "SocketMode") {
+      feedTokens.set(key, feed.appToken);
+    }
+    yield* FiberMap.run(feeds, key)(runFeed(key, feed).pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30)))));
+  }
   yield* sweep.pipe(Effect.repeat(Schedule.spaced(Duration.minutes(1))), Effect.forkScoped);
 
-  return Subscriptions.of({ subscribe, unsubscribe, list, read });
+  return Subscriptions.of({ subscribe, unsubscribe, list, read, poll, stream });
 });
 
 export const SubscriptionsLive = Layer.effect(Subscriptions, makeSubscriptions());

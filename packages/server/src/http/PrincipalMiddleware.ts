@@ -12,7 +12,9 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
 import { PassthroughAuth } from "../auth/PassthroughAuth.ts";
-import { CurrentPrincipal, ownerKey } from "../auth/principal.ts";
+import { HostedAuth } from "../auth/HostedAuth.ts";
+import { CurrentPrincipal, ownerKey, Principal } from "../auth/principal.ts";
+import { InstallationStore } from "../storage/InstallationStore.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 
 /** User tokens, including rotating ones (`xoxe.xoxp-`). */
@@ -24,6 +26,8 @@ const refuse = (status: number, error: string, message: string, headers: Record<
 export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrincipal }>()(
   Effect.gen(function* () {
     const passthrough = yield* PassthroughAuth;
+    const hosted = yield* HostedAuth;
+    const installations = yield* InstallationStore;
     const config = yield* ServerConfig;
     const challenge = `Bearer realm="slack-mcp", resource_metadata="${new URL("/.well-known/oauth-protected-resource", config.server.publicUrl).href}"`;
 
@@ -31,25 +35,44 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const authorization = request.headers["authorization"];
-        if (authorization === undefined) {
-          return yield* refuse(401, "unauthorized", "send a Slack user token or sign in", {
+        const passthroughToken = authorization === undefined ? undefined : userToken.exec(authorization)?.[1];
+        let principal: Principal;
+        if (passthroughToken !== undefined) {
+          const appToken = request.headers["x-slack-app-token"];
+          principal = yield* passthrough.authenticate({
+            userToken: Redacted.make(passthroughToken),
+            appToken: appToken === undefined ? undefined : Redacted.make(appToken),
+            clientAddress: Option.getOrUndefined(request.remoteAddress),
+          });
+        } else if (hosted.enabled) {
+          // Only headers matter to token verification (DPoP binds method and URL); the body stays unread.
+          const headers = new Headers(Object.entries(request.headers));
+          const verified = yield* hosted.verify(
+            new Request(new URL(request.url, config.server.publicUrl), { method: request.method, headers }),
+          );
+          if (verified._tag === "Rejected") {
+            return HttpServerResponse.fromWeb(verified.response);
+          }
+          const installation = yield* installations.latestForUser(verified.userId);
+          if (Option.isNone(installation)) {
+            return yield* refuse(401, "invalid_token", "sign in with Slack again", { "www-authenticate": challenge });
+          }
+          const { appId, teamId, slackUserId, enterpriseId } = installation.value;
+          principal = Principal.HostedUser({
+            userId: verified.userId,
+            identity: {
+              teamId,
+              userId: slackUserId,
+              enterpriseId: enterpriseId ?? undefined,
+              appId,
+              appName: config.apps.find((app) => app.id === appId)?.name,
+            },
+          });
+        } else {
+          return yield* refuse(401, "unauthorized", "send a Slack user token (xoxp-)", {
             "www-authenticate": challenge,
           });
         }
-        const passthroughToken = userToken.exec(authorization)?.[1];
-        if (passthroughToken === undefined) {
-          // TODO(hosted): verify Better Auth access tokens (`requireMcpAuth`) and load the user's stored Slack token.
-          return yield* refuse(401, "unauthorized", "hosted sign-in is not available yet; send a Slack user token", {
-            "www-authenticate": challenge,
-          });
-        }
-        const appToken = request.headers["x-slack-app-token"];
-
-        const principal = yield* passthrough.authenticate({
-          userToken: Redacted.make(passthroughToken),
-          appToken: appToken === undefined ? undefined : Redacted.make(appToken),
-          clientAddress: Option.getOrUndefined(request.remoteAddress),
-        });
         // The MCP session belongs to the Slack identity that opened it; another credential cannot use it.
         return yield* httpEffect.pipe(
           Effect.provideService(CurrentPrincipal, principal),
@@ -66,6 +89,8 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
               "retry-after": `${Math.max(1, Math.ceil(error.retryAfterMillis / 1000))}`,
             }),
           SlackUnavailable: (error) => refuse(502, "slack_unavailable", error.message),
+          HostedAuthFailed: () => refuse(500, "sign_in_failed", "token verification failed"),
+          StorageError: () => refuse(503, "unavailable", "try again later"),
         }),
       );
   }),

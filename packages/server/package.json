@@ -13,10 +13,16 @@
     "pack:exe": "vp pack --exe -d dist/exe"
   },
   "dependencies": {
+    "@better-auth/cimd": "catalog:",
+    "@better-auth/kysely-adapter": "catalog:",
+    "@better-auth/mcp": "catalog:",
+    "@better-auth/oauth-provider": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@slack-mcp/slack": "workspace:*",
+    "better-auth": "catalog:",
     "effect": "catalog:",
+    "kysely": "catalog:",
     "undici": "catalog:",
     "yaml": "catalog:"
   },

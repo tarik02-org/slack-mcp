@@ -62,8 +62,12 @@ const make = <S extends Schema.Top>(secret: S) => {
     port: Schema.Int.pipe(withDefault(8080)),
     /** The Slack Web API base; point it at a local fake to try the server without Slack. */
     slackApiUrl: Schema.String.pipe(withDefault("https://slack.com/api/")),
+    /** Slack's OAuth authorize page; point it at a local fake with `slackApiUrl`. */
+    slackAuthorizeUrl: Schema.String.pipe(withDefault("https://slack.com/oauth/v2/authorize")),
     /** SQLite file of hosted mode. */
     database: Schema.String.pipe(withDefault("./data/slack-mcp.sqlite")),
+    /** Signs Better Auth sessions and tokens (32+ random bytes). Hosted mode needs it. */
+    authSecret: Schema.optionalKey(secret),
     /** AES-256-GCM key (base64, 32 bytes) for tokens and webhook secrets at rest. Required by hosted mode. */
     encryptionKey: Schema.optionalKey(secret),
   });
@@ -86,9 +90,15 @@ const make = <S extends Schema.Top>(secret: S) => {
     }).pipe(withDefault({})),
   });
 
+  const Subscriptions = Schema.Struct({
+    /** `addressed_to_me` follows threads the user posted in during these days before subscribing (0: none). */
+    backfillDays: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 90 })).pipe(withDefault(7)),
+  });
+
   return Schema.Struct({
     server: Server,
     apps: Schema.Array(SlackApp).pipe(withDefault([])),
+    subscriptions: Subscriptions.pipe(withDefault({})),
     passthrough: Passthrough.pipe(withDefault({})),
     webhooks: Webhooks.pipe(withDefault({})),
   });

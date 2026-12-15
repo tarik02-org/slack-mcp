@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 
 import { ServerConfig } from "./config/ServerConfig.ts";
 import { ServerConfigLive } from "./config/ServerConfigLive.ts";
+import { HostedRoutesLive } from "./http/hosted-routes.ts";
 import { RoutesLive } from "./http/routes.ts";
 import { McpLive } from "./mcp/McpLive.ts";
 import { ServicesLive } from "./runtime.ts";
@@ -28,7 +29,7 @@ const HttpServerLive = Layer.unwrap(
   ),
 );
 
-const ServerLive = HttpRouter.serve(Layer.mergeAll(McpLive, RoutesLive)).pipe(
+const ServerLive = HttpRouter.serve(Layer.mergeAll(McpLive, RoutesLive, HostedRoutesLive)).pipe(
   Layer.provide(HttpServerLive),
   Layer.provide(ServicesLive),
   Layer.provideMerge(ServerConfigLive),

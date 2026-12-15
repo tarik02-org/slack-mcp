@@ -1,0 +1,111 @@
+import { metadataResponse } from "@better-auth/oauth-provider";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+
+import { ServerConfig } from "../config/ServerConfig.ts";
+import { makeBetterAuth } from "./better-auth.ts";
+import { HostedAuth, HostedAuthFailed } from "./HostedAuth.ts";
+import type { SlackAccount } from "./HostedAuth.ts";
+
+const Redirect = Schema.Struct({ url: Schema.String });
+const decodeRedirect = Schema.decodeUnknownOption(Redirect);
+const SignInAnswer = Schema.Struct({ userId: Schema.String });
+const decodeSignInAnswer = Schema.decodeUnknownOption(SignInAnswer);
+
+/** Runs a Better Auth promise; its failures are logged here and reach callers as one tag. */
+const call = <A>(operation: string, run: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: () => new HostedAuthFailed({ message: `sign-in failed: ${operation}`, operation }),
+  });
+
+const disabled = new HostedAuthFailed({ message: "hosted sign-in is not configured", operation: "disabled" });
+
+export const HostedAuthLive = Layer.effect(
+  HostedAuth,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig;
+    const { authSecret, encryptionKey, database, publicUrl } = config.server;
+    if (config.apps.length === 0 || authSecret === undefined || encryptionKey === undefined) {
+      return HostedAuth.of({
+        enabled: false,
+        handler: () => Effect.fail(disabled),
+        authorizationServerMetadata: () => Effect.fail(disabled),
+        verify: () => Effect.fail(disabled),
+        signIn: () => Effect.fail(disabled),
+        consent: () => Effect.fail(disabled),
+      });
+    }
+
+    const auth = yield* Effect.acquireRelease(
+      Effect.sync(() => makeBetterAuth({ filename: database, publicUrl, secret: Redacted.value(authSecret) })),
+      (made) => Effect.sync(() => made.close()),
+    );
+    yield* call("migrate", () => auth.migrate()).pipe(Effect.orDie);
+    const absolute = (url: string) => new URL(url, publicUrl).href;
+
+    const signIn = Effect.fn("HostedAuth.signIn")(function* (account: SlackAccount, oauthQuery: string | null) {
+      const result = yield* call("signIn", () =>
+        auth.instance.api.slackSignIn({
+          body: {
+            providerId: `slack:${account.appId}`,
+            accountId: `${account.teamId}:${account.slackUserId}`,
+            email: account.email,
+            emailVerified: account.emailVerified,
+            name: account.name,
+            ...(account.image === undefined ? {} : { image: account.image }),
+            ...(oauthQuery === null ? {} : { oauth_query: oauthQuery }),
+          },
+          headers: new Headers({ accept: "application/json" }),
+          returnHeaders: true,
+        }),
+      );
+      const answer: unknown = result.response;
+      const redirect = decodeRedirect(answer);
+      const signedIn = decodeSignInAnswer(answer);
+      return {
+        userId: signedIn._tag === "Some" ? signedIn.value.userId : "",
+        setCookies: result.headers.getSetCookie(),
+        redirectTo: redirect._tag === "Some" ? absolute(redirect.value.url) : null,
+      };
+    });
+
+    const consent = Effect.fn("HostedAuth.consent")(function* (headers: Headers, accept: boolean, oauthQuery: string) {
+      const answer: unknown = yield* call("consent", () =>
+        auth.instance.api.oauth2Consent({ body: { accept, oauth_query: oauthQuery }, headers }),
+      );
+      const redirect = decodeRedirect(answer);
+      if (redirect._tag === "None") {
+        return yield* new HostedAuthFailed({ message: "consent did not answer a redirect", operation: "consent" });
+      }
+      return absolute(redirect.value.url);
+    });
+
+    const verify = Effect.fn("HostedAuth.verify")(function* (request: Request) {
+      const outcome = yield* call("verify", () => auth.verify(request));
+      return "userId" in outcome
+        ? { _tag: "User" as const, userId: outcome.userId }
+        : { _tag: "Rejected" as const, response: outcome.rejection };
+    });
+
+    const authorizationServerMetadata = Effect.fn("HostedAuth.authorizationServerMetadata")(function* (
+      request: Request,
+    ) {
+      const metadata = yield* call("metadata", () =>
+        auth.instance.api.getOAuthServerConfig({ request, asResponse: false }),
+      );
+      return metadataResponse({ ...metadata, authorization_response_iss_parameter_supported: false });
+    });
+
+    return HostedAuth.of({
+      enabled: true,
+      handler: (request) => call("handler", () => auth.instance.handler(request)),
+      authorizationServerMetadata,
+      verify,
+      signIn,
+      consent,
+    });
+  }),
+);

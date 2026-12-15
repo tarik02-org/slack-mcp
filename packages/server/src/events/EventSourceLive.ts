@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import type * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
@@ -39,13 +41,22 @@ export const makeEventSource = Effect.fn("makeEventSource")(function* () {
       ),
     );
 
-  const events = (feed: EventFeed) =>
-    feed._tag === "SocketMode"
-      ? socketMode(feed)
-      : // TODO(hosted): the `POST /slack/events/:appId` route verifies the signature and publishes here.
-        Stream.never;
+  /** Verified HTTP deliveries, for every `Http` feed to filter by app. */
+  const httpDeliveries = yield* PubSub.unbounded<{ readonly appId: string; readonly payload: Schema.Json }>();
 
-  return EventSource.of({ events });
+  const httpFeed = (appId: string) =>
+    Stream.fromPubSub(httpDeliveries).pipe(
+      Stream.filter((delivery) => delivery.appId === appId),
+      Stream.map((delivery) => Option.toArray(decodeEventCallback(delivery.payload))),
+      Stream.flattenIterable,
+    );
+
+  const events = (feed: EventFeed) => (feed._tag === "SocketMode" ? socketMode(feed) : httpFeed(feed.appId));
+
+  const publishHttp = (appId: string, payload: Schema.Json) =>
+    Effect.asVoid(PubSub.publish(httpDeliveries, { appId, payload }));
+
+  return EventSource.of({ events, publishHttp });
 });
 
 export const EventSourceLive = Layer.effect(EventSource, makeEventSource());

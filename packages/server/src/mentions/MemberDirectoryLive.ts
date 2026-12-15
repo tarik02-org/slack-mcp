@@ -11,8 +11,8 @@ import type * as Redacted from "effect/Redacted";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { MemberDirectory } from "./MemberDirectory.ts";
+import type { Directory, DirectoryMember } from "./MemberDirectory.ts";
 import { directoryOf } from "./rewrite.ts";
-import type { Member } from "./rewrite.ts";
 
 /** 200 members per page; larger workspaces resolve only the members read so far. */
 const maxPages = 25;
@@ -22,7 +22,7 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
   const http = yield* HttpClient.HttpClient;
 
   const fetchMembers = Effect.fn("MemberDirectory.fetch")(function* () {
-    const members: Array<Member> = [];
+    const members: Array<DirectoryMember> = [];
     let cursor: string | undefined;
     for (let page = 0; page < maxPages; page++) {
       const answer = yield* Users.list({ limit: 200, ...(cursor === undefined ? {} : { cursor }) });
@@ -32,9 +32,11 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
         }
         members.push({
           id: member.id,
-          names: [member.name, member.profile?.display_name].filter(
-            (name): name is string => name !== undefined && name !== "",
-          ),
+          name: member.name ?? "",
+          displayName: member.profile?.display_name ?? "",
+          realName: member.profile?.real_name ?? member.real_name ?? "",
+          title: member.profile?.title ?? "",
+          isBot: member.is_bot === true,
         });
       }
       cursor = answer.response_metadata?.next_cursor;
@@ -42,7 +44,13 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
         break;
       }
     }
-    return directoryOf(members);
+    const handles = directoryOf(
+      members.map((member) => ({
+        id: member.id,
+        names: [member.name, member.displayName].filter((name) => name !== ""),
+      })),
+    );
+    return { handles, members } satisfies Directory;
   });
 
   const cache = yield* Cache.makeWith(
@@ -67,7 +75,7 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
       Effect.catch((error) =>
         Effect.logWarning("users.list failed; mentions stay as written").pipe(
           Effect.annotateLogs({ error: error._tag }),
-          Effect.as(new Map<string, ReadonlySet<string>>()),
+          Effect.as<Directory>({ handles: new Map(), members: [] }),
         ),
       ),
     );

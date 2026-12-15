@@ -1,17 +1,18 @@
-/** HTTP routes besides MCP: health, webhook secret claims, and the hosted-mode endpoints still to come. */
+/** HTTP routes besides MCP and hosted sign-in: health, webhook secret claims, and the Events API. */
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import { ServerConfig } from "../config/ServerConfig.ts";
+import { EventSource } from "../events/EventSource.ts";
+import { verifySlackRequest } from "../signing/hmac.ts";
 import { Webhooks } from "../webhook/Webhooks.ts";
-
-const notYet = HttpServerResponse.jsonUnsafe(
-  { error: "not_implemented", message: "hosted mode is not available yet" },
-  { status: 501 },
-);
 
 const ClaimParams = Schema.Struct({ id: Schema.String, claim: Schema.String });
 
@@ -31,12 +32,57 @@ const claimSecret = Effect.gen(function* () {
   }),
 );
 
+const UrlVerification = Schema.Struct({ type: Schema.Literal("url_verification"), challenge: Schema.String });
+const decodeBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json));
+const decodeUrlVerification = Schema.decodeUnknownOption(UrlVerification);
+const AppParams = Schema.Struct({ appId: Schema.String });
+
+/**
+ * Slack's Events API over HTTP for apps configured with `events: { _tag: Http }`: the request
+ * signature is checked (5-minute window), `url_verification` answered, and callbacks handed to the
+ * app's feed. Slack retries what is not acknowledged within three seconds; dedupe drops repeats.
+ */
+const slackEvents = Effect.gen(function* () {
+  const config = yield* ServerConfig;
+  const eventSource = yield* EventSource;
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const { appId } = yield* HttpRouter.schemaPathParams(AppParams);
+  const app = config.apps.find((candidate) => candidate.id === appId);
+  if (app === undefined || app.events._tag !== "Http") {
+    return HttpServerResponse.empty({ status: 404 });
+  }
+  const body = yield* request.text;
+  const verified = yield* verifySlackRequest(
+    app.events.signingSecret,
+    {
+      timestamp: request.headers["x-slack-request-timestamp"] ?? "",
+      signature: request.headers["x-slack-signature"] ?? "",
+      body,
+    },
+    Math.floor((yield* Clock.currentTimeMillis) / 1000),
+  );
+  if (!verified) {
+    return HttpServerResponse.empty({ status: 401 });
+  }
+  const payload = decodeBody(body);
+  if (Option.isNone(payload)) {
+    return HttpServerResponse.empty({ status: 400 });
+  }
+  const challenge = decodeUrlVerification(payload.value);
+  if (Option.isSome(challenge)) {
+    return HttpServerResponse.text(challenge.value.challenge);
+  }
+  yield* eventSource.publishHttp(appId, payload.value);
+  return HttpServerResponse.empty({ status: 200 });
+}).pipe(
+  Effect.catchTags({
+    SchemaError: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
+    HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
+  }),
+);
+
 export const RoutesLive = Layer.mergeAll(
   HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok")),
   HttpRouter.add("GET", "/webhooks/:id/secret", claimSecret),
-  // TODO(hosted): Better Auth's handler, OAuth metadata, and the Slack OAuth callback.
-  HttpRouter.add("GET", "/.well-known/oauth-protected-resource", notYet),
-  HttpRouter.add("GET", "/oauth/slack/callback", notYet),
-  // TODO(hosted): Events API over HTTP — signature check (Signing.verifySlackRequest), url_verification, EventSource.
-  HttpRouter.add("POST", "/slack/events/:appId", notYet),
+  HttpRouter.add("POST", "/slack/events/:appId", slackEvents),
 );

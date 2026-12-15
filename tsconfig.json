@@ -58,6 +58,7 @@
           "effect/encoding/Base64",
           "effect/encoding/Base64Url",
           "effect/encoding/Hex",
+          "effect/http/Cookies",
           "effect/http/FetchHttpClient",
           "effect/http/Headers",
           "effect/http/HttpBody",
