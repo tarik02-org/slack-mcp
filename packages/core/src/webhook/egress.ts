@@ -68,3 +68,23 @@ export const admits = (hostname: string, address: string, rules: ReadonlyArray<E
   const parsed = parseAddress(address);
   return parsed !== undefined && (!isBlockedAddress(parsed) || matchingRules(hostname, parsed, rules).length > 0);
 };
+
+/**
+ * For runtimes that cannot resolve a host before connecting (a serverless `fetch`): IP literals get
+ * the full check; a host name gets the scheme rule, and `localhost` names are refused unless allowed.
+ * The platform's own network keeps private ranges out of reach there.
+ */
+export const decideUrl = (url: URL, rules: ReadonlyArray<EgressRule>): Decision => {
+  const host = unbracket(url.hostname).toLowerCase();
+  if (parseAddress(host) !== undefined) {
+    return decide(url, host, rules);
+  }
+  const matching = rules.filter((rule) => "host" in rule && rule.host.toLowerCase() === host);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && matching.some((rule) => rule.allowHttp))) {
+    return { _tag: "Denied", reason: "InsecureScheme" };
+  }
+  if ((host === "localhost" || host.endsWith(".localhost")) && matching.length === 0) {
+    return { _tag: "Denied", reason: "BlockedAddress" };
+  }
+  return { _tag: "Allowed" };
+};

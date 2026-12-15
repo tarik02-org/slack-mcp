@@ -54,6 +54,7 @@
           "effect/cli/Argument",
           "effect/cli/Command",
           "effect/cli/Flag",
+          "effect/crypto/WebCrypto",
           "effect/crypto/Aead",
           "effect/crypto/Digest",
           "effect/crypto/Mac",
@@ -85,6 +86,7 @@
           "effect/net/NetAddress",
           "effect/observability/Otlp",
           "effect/observability/PrometheusMetrics",
+          "@effect/sql-d1/D1Client",
           "effect/sql/SqlConnection",
           "effect/socket/Socket"
         ]

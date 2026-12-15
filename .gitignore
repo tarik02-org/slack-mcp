@@ -6,3 +6,4 @@ dist/
 config.local.yaml
 build/
 .alchemy/
+.wrangler

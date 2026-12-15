@@ -72,26 +72,26 @@ export const serverInfo = {
  * `server.stateless`, every POST runs its own request-scoped server instead: `2026-07-28` only, no
  * sessions or pushes (subscriptions are polled with `events/poll` or delivered to webhooks).
  */
+const requestMiddleware = Layer.merge(PrincipalMiddleware.layer, ClientPreferencesMiddleware.layer);
+
+/** Request-scoped MCP (`2026-07-28` only): for `server.stateless` and serverless hosts. */
+export const McpStatelessLive = McpServer.layerHttpRequestScoped({
+  ...serverInfo,
+  path: "/mcp",
+  protocols: [McpProtocol.v2026_07_28],
+  registrations: registrations({ webhooks: true }),
+}).pipe(Layer.provide(requestMiddleware));
+
+const McpSessionsLive = McpServer.layerHttp({
+  ...serverInfo,
+  path: "/mcp",
+  protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
+  allowSessionTermination: true,
+  registrations: registrations({ webhooks: true }),
+}).pipe(Layer.provide(requestMiddleware));
+
 export const McpLive = Layer.unwrap(
   Effect.map(Effect.service(ServerConfig), (config) =>
-    config.server.stateless === true
-      ? McpServer.layerHttpRequestScoped({
-          ...serverInfo,
-          path: "/mcp",
-          protocols: [McpProtocol.v2026_07_28],
-          registrations: registrations({ webhooks: true }),
-        })
-      : McpServer.layerHttp({
-          ...serverInfo,
-          path: "/mcp",
-          protocols: [
-            McpProtocol.v2026_07_28,
-            McpProtocol.v2025_11_25,
-            McpProtocol.v2025_06_18,
-            McpProtocol.v2025_03_26,
-          ],
-          allowSessionTermination: true,
-          registrations: registrations({ webhooks: true }),
-        }),
+    config.server.stateless === true ? McpStatelessLive : McpSessionsLive,
   ),
-).pipe(Layer.provide(PrincipalMiddleware.layer), Layer.provide(ClientPreferencesMiddleware.layer));
+);

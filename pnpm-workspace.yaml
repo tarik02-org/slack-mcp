@@ -16,6 +16,9 @@ catalog:
   "@effect/platform-node": ^4.2.1
   # Exact: patches/@effect__sql-sqlite-node@4.2.1.patch (statement-cache row-mode race) applies to this release only.
   "@effect/sql-sqlite-node": 4.2.1
+  "@effect/sql-d1": ^4.2.1
+  "@cloudflare/workers-types": ^5.20261214.1
+  wrangler: ^4.173.1
   "@effect/openapi-generator": ^4.2.1
   "@effect/tsgo": ^0.78.0
   "@effect/vitest": ^4.2.1
@@ -26,6 +29,9 @@ catalog:
   typescript: ^7.0.2
   vite-plus: ^1.10.0
   yaml: ^2.9.1
+
+minimumReleaseAgeExclude:
+  - "@cloudflare/workers-types@5.20261214.1"
 
 patchedDependencies:
   "@effect/sql-sqlite-node@4.2.1": patches/@effect__sql-sqlite-node@4.2.1.patch

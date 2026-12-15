@@ -136,6 +136,11 @@ export default defineConfig({
         },
       },
       {
+        // Cloudflare declares its bindings (D1Database) as abstract classes; the runtime hands in instances.
+        files: ["packages/worker/src/**"],
+        rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
+      },
+      {
         files: ["packages/*/src/storage/**"],
         rules: { "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages, noSlackSdk]) },
       },
