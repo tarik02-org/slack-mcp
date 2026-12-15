@@ -15,6 +15,7 @@
     "@effect/sql-sqlite-node": "catalog:",
     "@slack-mcp/slack": "workspace:*",
     "effect": "catalog:",
+    "undici": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

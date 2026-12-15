@@ -70,6 +70,13 @@
           "effect/http/HttpServerResponse",
           "effect/http/UrlParams",
           "effect/persistence/RateLimiter",
+          "effect/sql/Migrator",
+          "effect/sql/SqlClient",
+          "effect/sql/SqlError",
+          "effect/sql/SqlSchema",
+          "effect/sql/Statement",
+          "@effect/sql-sqlite-node/SqliteClient",
+          "@effect/sql-sqlite-node/SqliteMigrator",
           "effect/socket/Socket"
         ]
       }

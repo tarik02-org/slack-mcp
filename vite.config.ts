@@ -18,6 +18,9 @@ const effectRules = {
 const platformSeams: ReadonlyArray<string> = [
   // `NodeHttpServer.layer` takes node:http's `createServer`; the entrypoint creates the server it listens on.
   "packages/server/src/main.ts",
+  // Webhooks connect to the address the egress policy checked (DNS-rebinding defence): node:dns resolves,
+  // and an undici dispatcher pins the connection, which Effect's HttpClient cannot express.
+  "packages/server/src/webhook/egress-transport.ts",
 ];
 
 const packages = ["slack", "server"];
