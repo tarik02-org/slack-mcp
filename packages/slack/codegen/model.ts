@@ -4,6 +4,7 @@
  * it performs no I/O of its own.
  */
 import * as Match from "effect/Match";
+import type * as Path from "effect/Path";
 import Ts from "typescript-compiler";
 
 export type Node =
@@ -48,23 +49,13 @@ export interface Options {
 }
 
 export interface Sources {
+  /** Joins the virtual /-rooted paths of `files`. */
+  readonly path: Path.Path;
   /** Virtual path (`/web/methods.d.ts`, `/types/index.d.ts`, `/lib/lib.es2022.d.ts`) to contents. */
   readonly files: ReadonlyMap<string, string>;
 }
 
 const json: Node = { kind: "json" };
-
-const normalize = (name: string): string => {
-  const parts: Array<string> = [];
-  for (const part of name.split("/")) {
-    if (part === "..") {
-      parts.pop();
-    } else if (part !== "." && part !== "") {
-      parts.push(part);
-    }
-  }
-  return `/${parts.join("/")}`;
-};
 
 /** The SDK name of a type worth a component of its own: not a generic instantiation, not a lib type. */
 const nameOf = (type: Ts.Type): string | undefined => {
@@ -122,7 +113,7 @@ export const build = (sources: Sources, options: Options): Model => {
           name === "@slack/types"
             ? "/types/index"
             : name.startsWith(".")
-              ? normalize(`${containing.slice(0, containing.lastIndexOf("/"))}/${name}`)
+              ? sources.path.join(sources.path.dirname(containing), name)
               : undefined;
         if (base === undefined) {
           // Runtime dependencies of the SDK (axios, eventemitter3, node:stream) stay unresolved: `any`.

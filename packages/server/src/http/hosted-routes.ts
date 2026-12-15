@@ -21,6 +21,7 @@ import * as UrlParams from "effect/http/UrlParams";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import { escape } from "html-escaper";
 
 import { HostedAuth } from "../auth/HostedAuth.ts";
 import { accountEmail, signInScopes } from "../auth/hosted-identity.ts";
@@ -39,10 +40,8 @@ const page = (title: string, body: string, status = 200) =>
     { status, contentType: "text/html; charset=utf-8", headers: { "cache-control": "no-store" } },
   );
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
 const failure = (message: string, status = 400) =>
-  Effect.succeed(page("Sign-in failed", `<p>${escapeHtml(message)}</p>`, status));
+  Effect.succeed(page("Sign-in failed", `<p>${escape(message)}</p>`, status));
 
 /** The absolute URL of the current request, for Better Auth's web handler. */
 const webRequest = Effect.gen(function* () {
@@ -236,14 +235,14 @@ const consentPage = Effect.gen(function* () {
   const query = new URL(request.url, config.server.publicUrl).searchParams;
   const client = query.get("client_id") ?? "an application";
   const scopes = (query.get("scope") ?? "").split(" ").filter((scope) => scope !== "");
-  const oauthQuery = escapeHtml(query.toString());
+  const oauthQuery = escape(query.toString());
   const form = (accept: boolean, label: string) =>
     `<form method="post" style="display:inline"><input type="hidden" name="oauth_query" value="${oauthQuery}">` +
     `<input type="hidden" name="accept" value="${accept}"><button>${label}</button></form> `;
   return page(
     "Allow access",
-    `<h1>Allow access to Slack?</h1><p><b>${escapeHtml(client)}</b> asks to act on Slack as you` +
-      (scopes.length === 0 ? "." : ` (${scopes.map(escapeHtml).join(", ")}).`) +
+    `<h1>Allow access to Slack?</h1><p><b>${escape(client)}</b> asks to act on Slack as you` +
+      (scopes.length === 0 ? "." : ` (${scopes.map((scope) => escape(scope)).join(", ")}).`) +
       `</p>${form(true, "Allow")}${form(false, "Deny")}`,
   );
 });

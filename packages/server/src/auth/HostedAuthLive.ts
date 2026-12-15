@@ -1,5 +1,6 @@
 import { metadataResponse } from "@better-auth/oauth-provider";
 import * as Effect from "effect/Effect";
+import * as Cookies from "effect/http/Cookies";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -64,7 +65,7 @@ export const HostedAuthLive = Layer.effect(
       const redirect = decodeRedirect(answer);
       const setCookies = result.headers.getSetCookie();
       // A resumed authorization answers its redirect instead of the user; the new session names the user.
-      const cookie = setCookies.map((value) => value.split(";")[0]).join("; ");
+      const cookie = Cookies.toCookieHeader(Cookies.fromSetCookie(setCookies));
       const session = yield* call("session", () => auth.instance.api.getSession({ headers: new Headers({ cookie }) }));
       if (session === null) {
         return yield* new HostedAuthFailed({ message: "sign-in started no session", operation: "signIn" });

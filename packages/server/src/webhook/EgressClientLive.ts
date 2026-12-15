@@ -1,57 +1,105 @@
+// oxlint-disable effecttsgo/experimental-api-usage, effecttsgo/unstable-api-usage -- Effect's Dns is the platform DNS service; experimental in 4.2.
+/**
+ * Webhook egress over Effect's undici HttpClient. The dispatcher's `connect.lookup` resolves with
+ * Effect `Dns` and hands the socket only addresses the policy admits, so the check and the
+ * connection see the same answer (no DNS rebinding). IP-literal URLs skip lookup; `check` covers them.
+ */
+import * as NodeDns from "@effect/platform-node/NodeDns";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
+import * as Dns from "effect/net/Dns";
+import * as NetAddress from "effect/net/NetAddress";
+import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
-import { decide, parseAddress } from "./egress.ts";
-import { postPinned, resolveAddresses } from "./egress-transport.ts";
+import { admits, decide, parseAddress } from "./egress.ts";
 import { EgressBlocked, EgressClient, EgressUnreachable } from "./EgressClient.ts";
 
-const timeoutMillis = 10_000;
+const timeout = Duration.seconds(10);
+
+const familyOf = (address: string) => (address.includes(":") ? 6 : 4);
 
 export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
   const rules = (yield* ServerConfig).webhooks.egress.allow;
+  const dns = yield* Dns.Dns;
+  const context = yield* Effect.context();
 
-  /** The first address of `url`'s host the policy allows. */
-  const target = Effect.fn("EgressClient.target")(function* (raw: string) {
+  const resolve = (hostname: string) =>
+    dns.lookup(hostname).pipe(
+      Effect.map((addresses) => addresses.map(NetAddress.formatIp)),
+      Effect.mapError(() => new EgressUnreachable({ message: `cannot resolve ${hostname}` })),
+    );
+
+  const dispatcher = yield* NodeHttpClient.makeDispatcherOptions({
+    connect: {
+      timeout: Duration.toMillis(timeout),
+      lookup: (hostname, options, callback) => {
+        const admitted = resolve(hostname).pipe(
+          Effect.map((addresses) => addresses.filter((address) => admits(hostname, address, rules))),
+        );
+        Effect.runCallbackWith(context)(admitted, {
+          onExit: (exit) => {
+            const allowed = Exit.isSuccess(exit) ? exit.value : [];
+            const [first] = allowed;
+            if (first === undefined) {
+              callback(new Error(`no address of ${hostname} is admitted by the egress policy`), []);
+            } else if (options.all === true) {
+              callback(
+                null,
+                allowed.map((address) => ({ address, family: familyOf(address) })),
+              );
+            } else {
+              callback(null, first, familyOf(first));
+            }
+          },
+        });
+      },
+    },
+  });
+  // Effect's HttpClient follows no redirects unless asked, so a 3xx cannot leave the checked host.
+  const client = yield* NodeHttpClient.makeUndici.pipe(Effect.provideService(NodeHttpClient.Dispatcher, dispatcher));
+
+  /** Refuses `url` unless some address of its host is admitted for its scheme. */
+  const check = Effect.fn("EgressClient.check")(function* (raw: string) {
     if (!URL.canParse(raw)) {
       return yield* new EgressBlocked({ message: "the webhook URL is not a URL", reason: "InvalidUrl" });
     }
     const url = new URL(raw);
     const hostname = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses =
-      parseAddress(hostname) === undefined
-        ? yield* resolveAddresses(hostname).pipe(
-            Effect.catchTag("TransportFailed", (error) =>
-              Effect.fail(new EgressUnreachable({ message: error.message })),
-            ),
-          )
-        : [hostname];
-    const decisions = addresses.map((address) => ({ address, decision: decide(url, address, rules) }));
-    const allowed = decisions.find((entry) => entry.decision._tag === "Allowed");
-    if (allowed !== undefined) {
-      return { url, address: allowed.address };
+    const addresses = parseAddress(hostname) === undefined ? yield* resolve(hostname) : [hostname];
+    const decisions = addresses.map((address) => decide(url, address, rules));
+    const denied = decisions.find((decision) => decision._tag === "Denied");
+    if (decisions.some((decision) => decision._tag === "Allowed")) {
+      return url;
     }
-    const denied = decisions.find((entry) => entry.decision._tag === "Denied")?.decision;
     return yield* new EgressBlocked({
       message: `webhook target refused by the egress policy (${url.host})`,
       reason: denied?._tag === "Denied" ? denied.reason : "InvalidAddress",
     });
   });
 
-  const check = (url: string) => Effect.asVoid(target(url));
-
   const post = Effect.fn("EgressClient.post")(function* (
     url: string,
     headers: Readonly<Record<string, string>>,
     body: string,
   ) {
-    const pinned = yield* target(url);
-    return yield* postPinned({ ...pinned, headers, body, timeoutMillis }).pipe(
-      Effect.catchTag("TransportFailed", (error) => Effect.fail(new EgressUnreachable({ message: error.message }))),
+    yield* check(url);
+    const request = HttpClientRequest.post(url).pipe(
+      HttpClientRequest.setHeaders(headers),
+      HttpClientRequest.bodyText(body, headers["content-type"]),
+    );
+    return yield* client.execute(request).pipe(
+      Effect.flatMap((response) => Effect.as(Stream.runDrain(response.stream), response.status)),
+      Effect.timeout(timeout),
+      Effect.mapError(() => new EgressUnreachable({ message: `cannot reach ${new URL(url).host}` })),
     );
   });
 
-  return EgressClient.of({ check, post });
+  return EgressClient.of({ check: (url) => Effect.asVoid(check(url)), post });
 });
 
-export const EgressClientLive = Layer.effect(EgressClient, makeEgressClient());
+export const EgressClientLive = Layer.effect(EgressClient, makeEgressClient()).pipe(Layer.provide(NodeDns.layer));

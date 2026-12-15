@@ -2,6 +2,7 @@
  * Generates `src/web/**` from the installed `@slack/web-api` declarations.
  * `node codegen/generate.ts` writes; `--check` fails when the checked-in files differ.
  */
+import { pascalCase } from "change-case";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Command from "effect/cli/Command";
@@ -65,7 +66,7 @@ const generate = Effect.fn("SlackCodegen.generate")(function* (check: boolean) {
   const model = yield* Effect.try({
     try: () =>
       Model.build(
-        { files },
+        { files, path },
         {
           methods: Overrides.methods === "all" ? "all" : new Set(Overrides.methods),
           opaque: Overrides.opaque,
@@ -96,7 +97,7 @@ const generate = Effect.fn("SlackCodegen.generate")(function* (check: boolean) {
 
   const families = new Map<string, Array<Emit.Operation>>();
   for (const method of model.methods) {
-    const base = Emit.pascal(method.name);
+    const base = pascalCase(method.name);
     const payload = rootOf(method.payload, `${base}Payload`);
     const response = rootOf(method.response, `${base}Response`);
 

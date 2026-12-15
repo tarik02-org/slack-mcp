@@ -164,7 +164,7 @@ patches/                     effect, @effect/sql-sqlite-node (section 11)
 ```
 
 Platform seams (listed in `vite.config.ts`): `main.ts` (`createServer`),
-`webhook/egress-transport.ts` (`node:dns` + undici), `auth/better-auth.ts` (`node:sqlite`).
+`auth/better-auth.ts` (`node:sqlite`).
 
 ### Slack client codegen **[done]**
 
@@ -295,8 +295,9 @@ A subscription points at one with `subscribe {…, webhook_id}`.
   webhook and kills its queue. Every attempt is logged (outcome, status, duration).
 - **Egress / SSRF**: https unless an allow rule sets `allowHttp`; private, loopback, link-local
   (incl. metadata), CGNAT, documentation, multicast, reserved and mapped forms refused unless an
-  allow rule matches; the connection goes to the checked address (undici `connect.lookup`), no
-  redirects; checked at creation too.
+  allow rule matches; ranges from `ipaddr.js`; the undici
+  dispatcher's `connect.lookup` resolves with Effect `Dns` and connects only to admitted addresses, no
+  redirects; checked at creation too. Signatures use `standardwebhooks` and `@octokit/webhooks-methods`.
 
 ## 10. Storage **[done]**
 

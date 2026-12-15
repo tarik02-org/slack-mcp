@@ -1,4 +1,6 @@
 /** Seeds `AddressedToMe` thread memory from the subscriber's recent messages (`search.messages`). */
+import * as DateTime from "effect/DateTime";
+
 import type { ThreadMemory } from "./subscription.ts";
 
 export interface SearchMatch {
@@ -31,6 +33,6 @@ export const threadsFromMatches = (matches: ReadonlyArray<SearchMatch>): ThreadM
 /** The `search.messages` query for the user's messages since `days` before `now`. */
 export const backfillQuery = (userId: string, days: number, now: number) => {
   // `after:` excludes its own day, so the window starts a day earlier.
-  const since = new Date(now - (days + 1) * 86_400_000).toISOString().slice(0, 10);
+  const since = DateTime.formatIsoDate(DateTime.subtract(DateTime.makeUnsafe(now), { days: days + 1 }));
   return `from:<@${userId}> after:${since}`;
 };

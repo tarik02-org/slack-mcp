@@ -29,6 +29,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@slack/web-api": "catalog:",
+    "change-case": "catalog:",
     "typescript-compiler": "npm:typescript@^6.0.2"
   }
 }

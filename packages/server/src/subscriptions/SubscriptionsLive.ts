@@ -21,6 +21,7 @@ import { EventSource } from "../events/EventSource.ts";
 import type { EventFeed } from "../events/EventSource.ts";
 import { route } from "../events/subscription.ts";
 import { SubscriptionStore } from "../storage/SubscriptionStore.ts";
+import { isoAt } from "../timestamp.ts";
 import { Webhooks } from "../webhook/Webhooks.ts";
 import { SubscriptionNotFound, SubscriptionRejected } from "./error.ts";
 import { encodeDeliveredEvent, subscriptionUri } from "./schema.ts";
@@ -257,7 +258,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
       sinks: request.sinks,
       status: "Active",
       endedReason: null,
-      expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
+      expiresAt: expiresAt === null ? null : isoAt(expiresAt),
     };
     yield* store.insert(
       {
@@ -307,7 +308,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     return {
       subscription: {
         ...record.info,
-        expiresAt: extended === null ? record.info.expiresAt : new Date(extended).toISOString(),
+        expiresAt: extended === null ? record.info.expiresAt : isoAt(extended),
       },
       events: page.events.map((event) => event.delivered),
       dropped: Math.max(0, page.oldestSeq - record.readCursor - 1),

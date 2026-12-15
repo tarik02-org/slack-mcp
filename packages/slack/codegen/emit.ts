@@ -1,4 +1,5 @@
 /** Prints the type model as Effect Schema modules: `schemas.ts`, one module per method family, and `index.ts`. */
+import { kebabCase, pascalCase } from "change-case";
 import * as Match from "effect/Match";
 
 import type { Field, Method, Node } from "./model.ts";
@@ -12,13 +13,6 @@ const quote = (text: string) => `"${text.replaceAll("\\", "\\\\").replaceAll('"'
 const property = (name: string) => (identifier.test(name) ? name : quote(name));
 const comment = (text: string | undefined, indent: string) =>
   text === undefined ? "" : `${indent}/** ${text.replaceAll("*/", "*\\/").replaceAll("\n", `\n${indent} * `)} */\n`;
-
-export const pascal = (text: string) =>
-  text
-    .split(/[^A-Za-z0-9]+/)
-    .filter((part) => part !== "")
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join("");
 
 const literal = (value: string | number | boolean) => (typeof value === "string" ? quote(value) : String(value));
 
@@ -69,12 +63,7 @@ export const schemas = (source: string, components: ReadonlyMap<string, Node>) =
 };
 
 /** `chat.postMessage` → family `chat`; `apps.connections.open` → `apps-connections`. */
-export const familyOf = (method: string) =>
-  method
-    .split(".")
-    .slice(0, -1)
-    .map((segment) => segment.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase())
-    .join("-");
+export const familyOf = (method: string) => kebabCase(method.split(".").slice(0, -1).join("."));
 const operationOf = (method: string) => method.split(".").at(-1) ?? method;
 
 export interface Operation {
@@ -100,7 +89,7 @@ export const family = (source: string, name: string, operations: ReadonlyArray<O
     parts.push(
       `\nexport const ${op}Endpoint = Endpoint.make({\n  method: ${quote(operation.method.name)},\n  payload: Schemas.${operation.payload},\n  success: Schemas.${operation.response},\n});\n`,
       `\n${comment(`\`${operation.method.name}\`${operation.method.description === undefined ? "" : `: ${operation.method.description}`}`, "")}`,
-      `${binding === op ? "export " : ""}const ${binding} = Effect.fn(${quote(`Slack.${pascal(name)}.${op}`)})(function* (${parameter}) {\n  return yield* Endpoint.execute(${op}Endpoint, payload);\n});\n`,
+      `${binding === op ? "export " : ""}const ${binding} = Effect.fn(${quote(`Slack.${pascalCase(name)}.${op}`)})(function* (${parameter}) {\n  return yield* Endpoint.execute(${op}Endpoint, payload);\n});\n`,
     );
   }
   if (renames.length > 0) {
@@ -113,5 +102,5 @@ export const index = (source: string, families: ReadonlyArray<string>) =>
   [
     header(source),
     'export * as Schemas from "./schemas.ts";\n',
-    ...families.map((name) => `export * as ${pascal(name)} from "./${name}.ts";\n`),
+    ...families.map((name) => `export * as ${pascalCase(name)} from "./${name}.ts";\n`),
   ].join("");

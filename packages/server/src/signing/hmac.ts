@@ -1,11 +1,15 @@
-/** HMAC signatures of the formats this server signs and verifies. */
+/**
+ * Signatures of the formats this server signs and verifies. Standard Webhooks and GitHub use their
+ * reference libraries; Slack has none outside Bolt, so its HMAC runs on Effect `Mac`.
+ */
+import { sign as signGithub } from "@octokit/webhooks-methods";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
-import * as Base64 from "effect/encoding/Base64";
 import * as Hex from "effect/encoding/Hex";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { Webhook } from "standardwebhooks";
 
 const utf8 = new TextEncoder();
 
@@ -14,35 +18,28 @@ export class SecretMalformed extends Schema.TaggedError<SecretMalformed, { reado
   { message: Schema.String },
 ) {}
 
-const hmacSha256 = Effect.fnUntraced(function* (key: Uint8Array, data: string) {
-  const mac = yield* Mac.Mac;
-  return yield* mac.sign(yield* Mac.key(Mac.hmacSha256, key), utf8.encode(data));
-});
-
-/**
- * Standard Webhooks (`webhook-signature`): `v1,` and the base64 HMAC-SHA256 of `id.timestamp.body`,
- * keyed by the bytes of a `whsec_<base64>` secret.
- */
+/** Standard Webhooks (`webhook-signature`). */
 export const standardWebhookSignature = Effect.fn("Signing.standardWebhook")(function* (
   secret: Redacted.Redacted,
   id: string,
   timestampSeconds: number,
   body: string,
 ) {
-  const encoded = Redacted.value(secret).replace(/^whsec_/, "");
-  const key = Base64.decode(encoded);
-  if (Result.isFailure(key)) {
-    return yield* new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64" });
-  }
-  const tag = yield* hmacSha256(key.success, `${id}.${timestampSeconds}.${body}`);
-  return `v1,${Base64.encode(tag)}`;
+  return yield* Effect.try({
+    try: () => new Webhook(Redacted.value(secret)).sign(id, new Date(timestampSeconds * 1000), body),
+    catch: () => new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64" }),
+  });
 });
 
-/** GitHub (`X-Hub-Signature-256`): `sha256=` and the hex HMAC-SHA256 of the body, keyed by the secret's text. */
+/** GitHub (`X-Hub-Signature-256`). */
 export const githubSignature = Effect.fn("Signing.github")(function* (secret: Redacted.Redacted, body: string) {
-  const tag = yield* hmacSha256(utf8.encode(Redacted.value(secret)), body);
-  return `sha256=${Hex.encode(tag)}`;
+  return yield* Effect.tryPromise({
+    try: () => signGithub(Redacted.value(secret), body),
+    catch: () => new SecretMalformed({ message: "a GitHub webhook secret is not empty" }),
+  });
 });
+
+const slackBase = (timestamp: string | number, body: string) => utf8.encode(`v0:${timestamp}:${body}`);
 
 /** Slack request signing (`X-Slack-Signature`): `v0=` and the hex HMAC-SHA256 of `v0:timestamp:body`. */
 export const slackSignature = Effect.fn("Signing.slack")(function* (
@@ -50,8 +47,9 @@ export const slackSignature = Effect.fn("Signing.slack")(function* (
   timestampSeconds: number,
   body: string,
 ) {
-  const tag = yield* hmacSha256(utf8.encode(Redacted.value(signingSecret)), `v0:${timestampSeconds}:${body}`);
-  return `v0=${Hex.encode(tag)}`;
+  const mac = yield* Mac.Mac;
+  const key = yield* Mac.key(Mac.hmacSha256, utf8.encode(Redacted.value(signingSecret)));
+  return `v0=${Hex.encode(yield* mac.sign(key, slackBase(timestampSeconds, body)))}`;
 });
 
 /** Slack rejects replays older than five minutes; so does this server. */
@@ -73,5 +71,5 @@ export const verifySlackRequest = Effect.fn("Signing.verifySlackRequest")(functi
   }
   const mac = yield* Mac.Mac;
   const key = yield* Mac.key(Mac.hmacSha256, utf8.encode(Redacted.value(signingSecret)));
-  return yield* mac.verify(key, provided.success, utf8.encode(`v0:${request.timestamp}:${request.body}`));
+  return yield* mac.verify(key, provided.success, slackBase(request.timestamp, request.body));
 });

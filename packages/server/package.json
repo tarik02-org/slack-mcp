@@ -20,15 +20,19 @@
     "@better-auth/oauth-provider": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@octokit/webhooks-methods": "catalog:",
     "@slack-mcp/slack": "workspace:*",
     "better-auth": "catalog:",
     "effect": "catalog:",
+    "html-escaper": "catalog:",
+    "ipaddr.js": "catalog:",
     "kysely": "catalog:",
-    "undici": "catalog:",
+    "standardwebhooks": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
+    "@types/html-escaper": "catalog:",
     "vite-plus": "catalog:"
   }
 }
