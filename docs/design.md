@@ -72,13 +72,13 @@ Read tools return messages as Slack sends them plus a `mentions` map (`U…` →
 
 Both run in one process; the bearer token decides.
 
-|            | Passthrough (bring your own tokens)                                                                        | Hosted **[done]**                                                |
-| ---------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Credential | `Authorization: Bearer xoxp-…` (also `xoxe.xoxp-…`), optional `X-Slack-App-Token: xapp-…`                  | Better Auth access token from the MCP OAuth flow (Slack sign-in) |
-| Stored     | no credentials; subscriptions (ending on idle and on restart) and webhooks                                 | user, sealed Slack token, durable subscriptions, inbox, webhooks |
-| Events     | the client's app token (Socket Mode) while subscribed, or the server's own feed when the app is configured | the server's own feed per configured app (Socket Mode or HTTP)   |
-| Limits     | per token and per IP: requests/s; subscriptions per identity; one Socket Mode connection per app token     | subscriptions per identity                                       |
-| Admission  | `passthrough.allowedApps` (by `auth.test` `app_id`; empty allows any)                                      | the configured apps                                              |
+|            | Passthrough (bring your own tokens)                                                                            | Hosted **[done]**                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Credential | `Authorization: Bearer xoxp-…` (also `xoxe.xoxp-…`), optional `X-Slack-App-Token: xapp-…`                      | Better Auth access token from the MCP OAuth flow (Slack sign-in) |
+| Stored     | no credentials; subscriptions (ending on idle and on restart) and webhooks                                     | user, sealed Slack token, durable subscriptions, inbox, webhooks |
+| Events     | the client's app token (Socket Mode) while subscribed, or the server's own feed when the app is configured     | the server's own feed per configured app (Socket Mode or HTTP)   |
+| Limits     | `limits` (both modes): requests/s per identity and per client address; subscriptions and webhooks per identity | same                                                             |
+| Admission  | `passthrough.allowedApps` (by `auth.test` `app_id`; empty allows any)                                          | the configured apps                                              |
 
 **Transports** **[done]**:
 
@@ -129,11 +129,20 @@ apps:
     userScopes: [...] # users:read and users:read.email are always added
     events: { _tag: SocketMode, appToken: !file /run/secrets/bob-agent-xapp } # | { _tag: Http, signingSecret } | { _tag: None }
     attribution: { footer: "*Sent using* {appName}" }
-passthrough: { enabled, allowedApps, limits: { requestsPerSecond, maxSockets, maxSubscriptions, maxSessions } }
+limits: { requestsPerSecond: 5, addressRequestsPerSecond: 20, maxSubscriptions: 20, maxWebhooks: 20 }
+passthrough: { enabled, allowedApps, attribution }
 subscriptions: { backfillDays: 7 }
 webhooks:
   { egress: { allow: [{ cidr | host, allowHttp }] }, retry: { maxAttempts, initialDelaySeconds, deactivateAfter } }
 ```
+
+**Rate limits** **[done]**: token buckets (Effect `RateLimiter`) per Slack identity on MCP requests
+(`requestsPerSecond`; a new token does not reset it) and per client address on every route but
+`/healthz`, `/metrics` and Slack's event deliveries (`addressRequestsPerSecond`; covers sign-in and
+client registration). Over the limit: 429 with `Retry-After`. Behind a proxy,
+`server.clientAddressHeader` names the header with the client's address. Towards Slack, a 429 with
+`Retry-After` up to 5 s is waited out and retried (twice; the call did not run); a longer one reaches
+the model as `ratelimited` with the wait.
 
 `encryptionKey` (32 bytes, base64) is required for webhooks and hosted mode; `authSecret` (32+
 random bytes) enables hosted mode together with at least one app. `slackApiUrl` and
@@ -145,8 +154,8 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
   Http{signingSecret} | None`, `AttributionPolicy{footer?, clientOverride?}`.
 - **SlackIdentity**: `teamId`, `userId`, `enterpriseId`, `appId`, `appName`.
 - **Principal**: `Passthrough{identity, userToken, appToken?, tokenKey}` | `HostedUser{identity,
-  userId}` (Better Auth user). `ownerKey` is the identity (section 2); `tokenKey` (SHA-256) keys rate
-  limits only.
+  userId}` (Better Auth user). `ownerKey` is the identity (section 2); `tokenKey` (SHA-256) keys the
+  passthrough identity cache.
 - **Credential** (`@slack-mcp/slack/credential`): `UserToken | BotToken | AppToken | ClientSecret`,
   `authorize(credential)` as one exhaustive request transform.
 - **Installation** (hosted): Better Auth user → app, team, Slack user, scopes, sealed token (and
@@ -450,10 +459,8 @@ Cross-checked against the brief and every later round.
 - **Hosted tokens**: refreshing rotating (`xoxe.`) tokens before expiry; deleting installations on
   `tokens_revoked`/`app_uninstalled`; choosing the installation when a user signed in through
   several apps (the most recent acts).
-- **Passthrough limits**: `maxSessions` per token is not enforced (only Effect's global session
-  cap); `maxSockets` is unused (one shared connection per app token is fixed).
-- **Rate limits**: `retryRateLimited` exists in the client but tool calls do not use it yet; a 429
-  reaches the model as `ratelimited`.
+- **Rate limits**: the limiter's store is in memory (one process; per isolate on Workers). Several
+  Node replicas want Effect's Redis store; Workers want Cloudflare's rate-limit binding.
 - **Events**: the ported extension's `events/subscribe` (callbacks over MCP) is not enabled;
   `subscriptions/listen` notifies but does not replay the inbox (clients read the resource or poll);
   HTTP-transport apps have no app token, so their events fan out to the listed installation only.

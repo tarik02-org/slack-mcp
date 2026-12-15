@@ -40,15 +40,19 @@ export const AttributionPolicy = Schema.Struct({
 );
 export type AttributionPolicy = typeof AttributionPolicy.Type;
 
-export const PassthroughLimits = Schema.Struct({
-  /** Tool calls per second, per Slack token and per client IP. */
+/** Request and resource limits, for every mode. */
+export const Limits = Schema.Struct({
+  /** MCP requests per second per Slack identity (team, user, app): a new token does not reset it. */
   requestsPerSecond: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(5)),
-  /** Socket Mode connections per app token (Slack allows 10). */
-  maxSockets: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(1)),
-  /** Live subscriptions per Slack token. */
+  /**
+   * Requests per second per client address, on every route but health, metrics and Slack's event
+   * deliveries: covers sign-in and client registration, which carry no identity yet.
+   */
+  addressRequestsPerSecond: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(20)),
+  /** Active subscriptions per Slack identity. */
   maxSubscriptions: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(20)),
-  /** MCP sessions per Slack token. */
-  maxSessions: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(5)),
+  /** Webhooks per Slack identity. */
+  maxWebhooks: Schema.Int.check(Schema.isGreaterThan(0)).pipe(withDefault(20)),
 });
 
 export const EgressRule = Schema.Union([
@@ -88,6 +92,11 @@ const make = <S extends Schema.Top>(secret: S) => {
      * clients only; for serverless hosts and load balancers without stickiness.
      */
     stateless: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The request header with the client's address when a proxy sits in front (`cf-connecting-ip`,
+     * `x-forwarded-for`: its first entry); without it, the connection's peer.
+     */
+    clientAddressHeader: Schema.optionalKey(Schema.String),
     /** SQLite file of hosted mode. */
     database: Schema.String.pipe(withDefault("./data/slack-mcp.sqlite")),
     /** Signs Better Auth sessions and tokens (32+ random bytes). Hosted mode needs it. */
@@ -100,7 +109,6 @@ const make = <S extends Schema.Top>(secret: S) => {
     enabled: Schema.Boolean.pipe(withDefault(true)),
     /** App ids whose user tokens may connect; empty allows any app. */
     allowedApps: Schema.Array(AppId).pipe(withDefault([])),
-    limits: PassthroughLimits.pipe(withDefault({})),
     attribution: AttributionPolicy.pipe(withDefault({})),
   });
 
@@ -144,6 +152,7 @@ const make = <S extends Schema.Top>(secret: S) => {
 
   return Schema.Struct({
     server: Server,
+    limits: Limits.pipe(withDefault({})),
     apps: Schema.Array(SlackApp).pipe(withDefault([])),
     subscriptions: Subscriptions.pipe(withDefault({})),
     passthrough: Passthrough.pipe(withDefault({})),

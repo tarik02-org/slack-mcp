@@ -259,9 +259,9 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
         );
     }
     const active = (yield* store.listByOwner(owner)).filter((record) => record.info.status === "Active");
-    if (active.length >= config.passthrough.limits.maxSubscriptions) {
+    if (active.length >= config.limits.maxSubscriptions) {
       return yield* new SubscriptionRejected({
-        message: `at most ${config.passthrough.limits.maxSubscriptions} active subscriptions`,
+        message: `at most ${config.limits.maxSubscriptions} active subscriptions`,
         reason: "TooManySubscriptions",
       });
     }

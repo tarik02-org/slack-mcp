@@ -42,7 +42,16 @@ export const slackFailures = <A, R>(effect: Effect.Effect<A, SlackCallError, R>)
       SlackForbidden: fromSlack,
       SlackNotFound: fromSlack,
       SlackInvalidRequest: fromSlack,
-      SlackRateLimited: fromSlack,
+      SlackRateLimited: (error) =>
+        Effect.fail(
+          new ToolFailure({
+            message:
+              error.retryAfterMillis === undefined
+                ? "Slack rate-limited this call; retry later"
+                : `Slack rate-limited this call; retry in ${Math.ceil(error.retryAfterMillis / 1000)} s`,
+            code: error.code,
+          }),
+        ),
       SlackServerError: fromSlack,
       SlackRefused: fromSlack,
       SlackUnexpectedStatus: fromSlack,

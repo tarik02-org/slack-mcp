@@ -22,7 +22,6 @@ import { Webhooks } from "./Webhooks.ts";
 import type { WebhookEvent } from "./Webhooks.ts";
 
 const claimLifetime = Duration.minutes(15);
-const maxWebhooksPerOwner = 20;
 const utf8 = new TextEncoder();
 
 export const secretContext = (webhookId: string) => `webhook:secret:${webhookId}`;
@@ -74,9 +73,9 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
           Effect.fail(new WebhookRejected({ message: error.message, reason: "Unreachable", cause: error })),
       }),
     );
-    if ((yield* store.listByOwner(owner)).length >= maxWebhooksPerOwner) {
+    if ((yield* store.listByOwner(owner)).length >= config.limits.maxWebhooks) {
       return yield* new WebhookRejected({
-        message: `at most ${maxWebhooksPerOwner} webhooks`,
+        message: `at most ${config.limits.maxWebhooks} webhooks`,
         reason: "TooManyWebhooks",
       });
     }

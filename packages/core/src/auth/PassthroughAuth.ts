@@ -8,8 +8,6 @@ import type { Principal } from "./principal.ts";
 export interface PassthroughRequest {
   readonly userToken: Redacted.Redacted;
   readonly appToken: Redacted.Redacted | undefined;
-  /** The client's address, for the per-IP limit; `undefined` when the server cannot tell. */
-  readonly clientAddress: string | undefined;
 }
 
 /** Admits clients that bring their own Slack tokens. */

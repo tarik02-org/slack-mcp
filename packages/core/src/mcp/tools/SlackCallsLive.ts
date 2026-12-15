@@ -1,6 +1,8 @@
 import * as Credential from "@slack-mcp/slack/credential";
 import type { SlackClient } from "@slack-mcp/slack/client";
 import { SlackClientLive } from "@slack-mcp/slack/client-live";
+import { retryRateLimited } from "@slack-mcp/slack/rate-limit";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -36,6 +38,8 @@ export const makeSlackCalls = Effect.fn("makeSlackCalls")(function* () {
           }),
         ),
         Effect.provideService(HttpClient.HttpClient, http),
+        // A short rate limit is waited out (the call did not run); a long one reaches the model with its wait.
+        retryRateLimited({ times: 2, maxWait: Duration.seconds(5) }),
         slackFailures,
       ),
     );

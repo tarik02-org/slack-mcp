@@ -25,10 +25,12 @@ apps: []
 #    # A chosen footer is forced; leave `footer` out to let clients set their own text (`clientOverride`).
 #    attribution: { footer: "*Sent using* {appName}", clientOverride: false }
 
+# Per Slack identity (any mode) and per client address; behind a proxy set server.clientAddressHeader.
+limits: { requestsPerSecond: 5, addressRequestsPerSecond: 20, maxSubscriptions: 20, maxWebhooks: 20 }
+
 passthrough:
   enabled: true
   allowedApps: []
-  limits: { requestsPerSecond: 5, maxSubscriptions: 20 }
   # Without `footer`: `*Sent using* {appName}`, and clients may replace the text.
   attribution: {}
 

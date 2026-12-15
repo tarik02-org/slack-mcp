@@ -7,6 +7,7 @@
  * every minute and `deliverDue` after requests that may queue webhook deliveries.
  */
 import { EventSourceNone } from "@slack-mcp/core/events/EventSourceLive";
+import { AddressLimitMiddleware } from "@slack-mcp/core/http/AddressLimitMiddleware";
 import { HostedRoutesLive } from "@slack-mcp/core/http/hosted-routes";
 import { RoutesLive } from "@slack-mcp/core/http/routes";
 import { McpStatelessLive } from "@slack-mcp/core/mcp/McpLive";
@@ -36,7 +37,7 @@ export const WorkerServicesLive = ServicesLive.pipe(
   Layer.provideMerge(Layer.mergeAll(FetchHttpClient.layer, CryptoWeb)),
 );
 
-export const WorkerRoutesLive = Layer.mergeAll(McpStatelessLive, RoutesLive, HostedRoutesLive);
+export const WorkerRoutesLive = Layer.mergeAll(McpStatelessLive, RoutesLive, HostedRoutesLive, AddressLimitMiddleware);
 
 /** Attempts the webhook deliveries that are due. */
 export const deliverDue = Effect.flatMap(Effect.service(DeliveryWorker), (worker) => worker.tick);

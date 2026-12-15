@@ -20,11 +20,11 @@ const config = (encryptionKey: string | undefined) =>
       slackAuthorizeUrl: "https://slack.com/oauth/v2/authorize",
       ...(encryptionKey === undefined ? {} : { encryptionKey: Redacted.make(encryptionKey) }),
     },
+    limits: { requestsPerSecond: 5, addressRequestsPerSecond: 20, maxSubscriptions: 20, maxWebhooks: 20 },
     apps: [],
     passthrough: {
       enabled: true,
       allowedApps: [],
-      limits: { requestsPerSecond: 5, maxSockets: 1, maxSubscriptions: 20, maxSessions: 5 },
       attribution: { footer: "x" },
     },
     webhooks: { egress: { allow: [] }, retry: { maxAttempts: 8, initialDelaySeconds: 10, deactivateAfter: 20 } },

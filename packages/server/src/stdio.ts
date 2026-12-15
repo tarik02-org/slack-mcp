@@ -27,7 +27,6 @@ const StdioContext = McpServer.middleware<{ provides: CurrentPrincipal | ClientP
     const principal = yield* passthrough.authenticate({
       userToken: yield* Config.Redacted("SLACK_USER_TOKEN"),
       appToken: Option.getOrUndefined(appToken),
-      clientAddress: undefined,
     });
     const settings = new Map<string, string>();
     for (const name of preferenceNames) {

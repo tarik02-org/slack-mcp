@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
 import { PassthroughAuth } from "../auth/PassthroughAuth.ts";
+import { RequestLimits } from "../auth/RequestLimits.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
 import { CurrentPrincipal, ownerKey, Principal } from "../auth/principal.ts";
 import { authFailures } from "../observability/metrics.ts";
@@ -32,6 +33,7 @@ const refuse = (status: number, error: string, message: string, headers: Record<
 export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrincipal }>()(
   Effect.gen(function* () {
     const passthrough = yield* PassthroughAuth;
+    const limits = yield* RequestLimits;
     const hosted = yield* HostedAuth;
     const installations = yield* InstallationStore;
     const config = yield* ServerConfig;
@@ -48,7 +50,6 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
           principal = yield* passthrough.authenticate({
             userToken: Redacted.make(passthroughToken),
             appToken: appToken === undefined ? undefined : Redacted.make(appToken),
-            clientAddress: Option.getOrUndefined(request.remoteAddress),
           });
         } else if (hosted.enabled) {
           // Only headers matter to token verification (DPoP binds method and URL); the body stays unread.
@@ -87,6 +88,7 @@ export const PrincipalMiddleware = HttpRouter.middleware<{ provides: CurrentPrin
             app: principal.identity.appId ?? "-",
           }),
         );
+        yield* limits.identity(principal);
         // The MCP session belongs to the Slack identity that opened it; another credential cannot use it.
         return yield* httpEffect.pipe(
           Effect.provideService(CurrentPrincipal, principal),

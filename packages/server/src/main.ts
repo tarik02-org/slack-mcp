@@ -18,6 +18,7 @@ import { createServer } from "node:http";
 import { BackgroundForked, BackgroundLoops } from "./BackgroundLive.ts";
 import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
 import { ServerConfigLive, StdioServerConfigLive } from "@slack-mcp/core/config/ServerConfigLive";
+import { AddressLimitMiddleware } from "@slack-mcp/core/http/AddressLimitMiddleware";
 import { HostedRoutesLive } from "@slack-mcp/core/http/hosted-routes";
 import { RoutesLive } from "@slack-mcp/core/http/routes";
 import { McpLive } from "@slack-mcp/core/mcp/McpLive";
@@ -58,7 +59,15 @@ const StartupLog = Layer.effectDiscard(
 );
 
 const ServerLive = HttpRouter.serve(
-  Layer.mergeAll(McpLive, RoutesLive, HostedRoutesLive, PrometheusRoutesLive, StartupLog, BackgroundLoops),
+  Layer.mergeAll(
+    McpLive,
+    RoutesLive,
+    HostedRoutesLive,
+    PrometheusRoutesLive,
+    AddressLimitMiddleware,
+    StartupLog,
+    BackgroundLoops,
+  ),
 ).pipe(
   Layer.provide(HttpServerLive),
   Layer.provide(BackgroundForked),

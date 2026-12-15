@@ -7,6 +7,7 @@ import * as RateLimiter from "effect/persistence/RateLimiter";
 
 import { HostedAuthLive } from "./auth/HostedAuthLive.ts";
 import { PassthroughAuthLive } from "./auth/PassthroughAuthLive.ts";
+import { RequestLimitsLive } from "./auth/RequestLimitsLive.ts";
 import { UserTokensLive } from "./auth/UserTokensLive.ts";
 import { SecretBoxLive } from "./crypto/SecretBoxLive.ts";
 import { EventAuthorizationsLive } from "./events/EventAuthorizationsLive.ts";
@@ -31,7 +32,7 @@ export const ServicesLive = SubscriptionsLive.pipe(
       DeliveryWorkerLive,
     ),
   ),
-  Layer.provideMerge(UserTokensLive),
+  Layer.provideMerge(Layer.mergeAll(UserTokensLive, RequestLimitsLive)),
   Layer.provideMerge(SecretBoxLive),
   Layer.provideMerge(Layer.mergeAll(WebhookStoreLive, SubscriptionStoreLive, InstallationStoreLive)),
   Layer.provideMerge(RateLimiter.layer),

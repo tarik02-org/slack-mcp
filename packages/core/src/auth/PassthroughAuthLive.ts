@@ -3,17 +3,15 @@ import { SlackClientLive } from "@slack-mcp/slack/client-live";
 import * as Auth from "@slack-mcp/slack/web/auth";
 import * as Cache from "effect/Cache";
 import * as Digest from "effect/crypto/Digest";
-import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
-import * as RateLimiter from "effect/persistence/RateLimiter";
 import * as Redacted from "effect/Redacted";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
-import { AppNotAllowed, InvalidSlackToken, PassthroughDisabled, SlackUnavailable, TooManyRequests } from "./error.ts";
+import { AppNotAllowed, InvalidSlackToken, PassthroughDisabled, SlackUnavailable } from "./error.ts";
 import { PassthroughAuth } from "./PassthroughAuth.ts";
 import type { PassthroughRequest } from "./PassthroughAuth.ts";
 import { Principal } from "./principal.ts";
@@ -24,8 +22,7 @@ export const makePassthroughAuth = Effect.fn("makePassthroughAuth")(function* ()
   const config = yield* ServerConfig;
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
-  const limiter = yield* RateLimiter.RateLimiter;
-  const { allowedApps, enabled, limits } = config.passthrough;
+  const { allowedApps, enabled } = config.passthrough;
 
   // `auth.test` once per token per few minutes; a refusal is remembered briefly so a bad token cannot hammer Slack.
   const identities = yield* Cache.makeWith(
@@ -45,32 +42,11 @@ export const makePassthroughAuth = Effect.fn("makePassthroughAuth")(function* ()
     },
   );
 
-  const consume = (key: string) =>
-    limiter
-      .consume({ key, limit: limits.requestsPerSecond, window: Duration.seconds(1), algorithm: "token-bucket" })
-      .pipe(
-        Effect.catchTag("RateLimiterError", (error) =>
-          error.reason._tag === "RateLimitExceeded"
-            ? Effect.fail(
-                new TooManyRequests({
-                  message: "too many requests",
-                  retryAfterMillis: Duration.toMillis(error.reason.retryAfter),
-                }),
-              )
-            : // A limiter that cannot answer lets the request through (fail open), and says so.
-              Effect.logWarning("rate limiter unavailable; request allowed", Cause.fail(error)),
-        ),
-      );
-
   const authenticate = Effect.fn("PassthroughAuth.authenticate")(function* (request: PassthroughRequest) {
     if (!enabled) {
       return yield* new PassthroughDisabled({ message: "this server does not accept bring-your-own tokens" });
     }
     const tokenKey = yield* digest.digestHex(Digest.sha256, utf8.encode(Redacted.value(request.userToken)));
-    yield* consume(`passthrough:token:${tokenKey}`);
-    if (request.clientAddress !== undefined) {
-      yield* consume(`passthrough:ip:${request.clientAddress}`);
-    }
 
     const answer = yield* Cache.get(identities, request.userToken).pipe(
       Effect.catchTags({

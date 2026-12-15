@@ -10,6 +10,8 @@ export interface Options {
   readonly times: number;
   /** The wait when Slack sends no `Retry-After`. */
   readonly fallback?: Duration.Input;
+  /** Longer waits are not waited out: the rate limit fails through for the caller to report. */
+  readonly maxWait?: Duration.Input;
 }
 
 const isSlackRateLimited = Schema.is(SlackRateLimited);
@@ -27,6 +29,12 @@ export const retryRateLimited =
                 limited.retryAfterMillis === undefined
                   ? Duration.fromInputUnsafe(options.fallback ?? Duration.seconds(1))
                   : Duration.millis(limited.retryAfterMillis);
+              if (
+                options.maxWait !== undefined &&
+                Duration.isGreaterThan(wait, Duration.fromInputUnsafe(options.maxWait))
+              ) {
+                return Effect.fail(limited);
+              }
               return Effect.logDebug("Slack rate-limited the call; retrying").pipe(
                 Effect.annotateLogs({ method: limited.method, waitMs: Duration.toMillis(wait), retriesLeft: left - 1 }),
                 Effect.andThen(Effect.sleep(wait)),
