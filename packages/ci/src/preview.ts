@@ -12,6 +12,16 @@ import { commit, serverVersion, setOutputs } from "./workflow.ts";
 
 const isPreviewTag = (pr: number, tag: string) => tag === `pr-${pr}` || tag.includes(`-pr.${pr}.`);
 
+/** GitHub returns 422 ("Reference does not exist") or 404 when deleting a missing ref. */
+const deleteMissingRef = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.asVoid,
+    Effect.catchIf(
+      (error) => error._tag === "NotFound" || error._tag === "UnprocessableEntity",
+      () => Effect.void,
+    ),
+  );
+
 /** Publishes a pinned `v<ver>-pr.<n>.<sha7>` prerelease for the PR head and writes `tag` and `version` outputs. */
 export const publishPreview = Effect.fn("publishPreview")(function* (pr: number) {
   const target = yield* repoFromEnv;
@@ -44,9 +54,9 @@ export const deletePreview = Effect.fn("deletePreview")(function* (pr: number) {
   const matchingReleases = [...releases].filter((release) => isPreviewTag(pr, release.tag_name));
   for (const release of matchingReleases) {
     yield* optional(Repos.deleteRelease({ owner: target.owner, repo: target.repo, release_id: release.id }));
-    yield* optional(Git.deleteRef({ owner: target.owner, repo: target.repo, ref: `tags/${release.tag_name}` }));
+    yield* deleteMissingRef(Git.deleteRef({ owner: target.owner, repo: target.repo, ref: `tags/${release.tag_name}` }));
   }
-  yield* optional(Git.deleteRef({ owner: target.owner, repo: target.repo, ref: `tags/pr-${pr}` }));
+  yield* deleteMissingRef(Git.deleteRef({ owner: target.owner, repo: target.repo, ref: `tags/pr-${pr}` }));
 
   const isOrg = (yield* Users.getByUsername({ username: target.owner })).type === "Organization";
   const versions = isOrg

@@ -36,15 +36,17 @@ jobs:
         id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          version: pnpm version-packages
-          title: "release: version packages"
-          commit: "release: version packages"
+          version-script: pnpm version-packages
+          pr-title: "release: version packages"
+          commit-message: "release: version packages"
+          create-github-releases: false
+          push-git-tags: false
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Tag the release
         id: tag
-        if: steps.changesets.outputs.hasChangesets == 'false'
+        if: steps.changesets.outputs.has-changesets == 'false'
         run: node packages/ci/src/main.ts tag-release
         env:
           GITHUB_TOKEN: ${{ github.token }}
