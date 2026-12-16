@@ -1,11 +1,12 @@
 /** Subscriptions to Slack events, delivered as MCP notifications, the Events extension, and webhooks. */
-import * as Search from "@slack-mcp/slack/web/search";
-import * as Conversations from "@slack-mcp/slack/web/conversations";
+import * as Conversations from "@distilled.cloud/slack/conversations";
+import * as Search from "@distilled.cloud/slack/search";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Match from "effect/Match";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
@@ -13,6 +14,7 @@ import type { Principal } from "../../auth/principal.ts";
 import { ServerConfig } from "../../config/ServerConfig.ts";
 import { backfillQuery, threadsFromMatches } from "../../events/backfill.ts";
 import type { Target, ThreadMemory } from "../../events/subscription.ts";
+import { decodeSlackSearchMatch } from "../../slack/shapes.ts";
 import { SubscriptionInfo } from "../../subscriptions/schema.ts";
 import { Subscriptions } from "../../subscriptions/Subscriptions.ts";
 import { invalid, notFound, serverFailures, ToolFailure } from "./failure.ts";
@@ -79,9 +81,15 @@ export const SubscriptionToolsLive = SubscriptionTools.toLayer(
         const matches: Array<{ channelId: string | undefined; ts: string | undefined; permalink: string | undefined }> =
           [];
         for (let page = 1; page <= backfillPages; page++) {
-          const answer = yield* slack.run(principal, Search.messages({ query, count: 100, page, sort: "timestamp" }));
-          for (const match of answer.messages?.matches ?? []) {
-            matches.push({ channelId: match.channel?.id, ts: match.ts, permalink: match.permalink });
+          const answer = yield* slack.run(
+            principal,
+            Search.searchMessages({ query, count: 100, page, sort: "timestamp" }),
+          );
+          for (const raw of answer.messages?.matches ?? []) {
+            const match = Option.getOrUndefined(decodeSlackSearchMatch(raw));
+            if (match !== undefined) {
+              matches.push({ channelId: match.channel?.id, ts: match.ts, permalink: match.permalink });
+            }
           }
           if (page >= (answer.messages?.paging?.pages ?? 1)) {
             break;
@@ -106,14 +114,17 @@ export const SubscriptionToolsLive = SubscriptionTools.toLayer(
               ? invalid("channel and thread_ts are required for a thread")
               : // The thread must be visible to the token; Slack answers thread_not_found otherwise.
                 slack
-                  .run(principal, Conversations.replies({ channel: params.channel, ts: params.thread_ts, limit: 1 }))
+                  .run(
+                    principal,
+                    Conversations.conversationsReplies({ channel: params.channel, ts: params.thread_ts, limit: 1 }),
+                  )
                   .pipe(Effect.as<Target>({ _tag: "Thread", channel: params.channel, threadTs: params.thread_ts })),
           ),
           Match.when("channel", () =>
             params.channel === undefined
               ? invalid("channel is required for a channel")
               : slack
-                  .run(principal, Conversations.info({ channel: params.channel }))
+                  .run(principal, Conversations.conversationsInfo({ channel: params.channel }))
                   .pipe(Effect.as<Target>({ _tag: "Channel", channel: params.channel })),
           ),
           Match.when("mentions", () => Effect.succeed<Target>({ _tag: "Mentions" })),

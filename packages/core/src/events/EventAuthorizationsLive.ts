@@ -1,6 +1,4 @@
-import * as Credential from "@slack-mcp/slack/credential";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import * as AppsEventAuthorizations from "@slack-mcp/slack/web/apps-event-authorizations";
+import * as Apps from "@distilled.cloud/slack/apps";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,6 +8,7 @@ import * as Layer from "effect/Layer";
 import type * as Redacted from "effect/Redacted";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { provideSlack } from "../slack/client.ts";
 import type { EventCallback } from "./event.ts";
 import { EventAuthorizations } from "./EventAuthorizations.ts";
 
@@ -29,17 +28,15 @@ export const makeEventAuthorizations = Effect.fn("makeEventAuthorizations")(func
     const users = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < maxPages; page++) {
-      const answer = yield* AppsEventAuthorizations.list({
+      const answer = yield* Apps.listEventAuthorizations({
         event_context: lookup.eventContext,
         limit: 200,
         ...(cursor === undefined ? {} : { cursor }),
       });
       for (const authorization of answer.authorizations) {
-        if (authorization.user_id !== undefined) {
-          users.add(authorization.user_id);
-        }
+        users.add(authorization.user_id);
       }
-      cursor = answer.response_metadata?.next_cursor;
+      cursor = answer.response_metadata?.next_cursor ?? answer.cursor_next;
       if (cursor === undefined || cursor === "") {
         break;
       }
@@ -50,15 +47,7 @@ export const makeEventAuthorizations = Effect.fn("makeEventAuthorizations")(func
   // Keyed by token and context (plain objects and Redacted compare by value): a context's audience does not change within minutes.
   const cache = yield* Cache.makeWith(
     (lookup: Lookup) =>
-      fetchAll(lookup).pipe(
-        Effect.provide(
-          SlackClientLive({
-            credential: Credential.Credential.AppToken({ token: lookup.appToken }),
-            apiUrl: config.server.slackApiUrl,
-          }),
-        ),
-        Effect.provideService(HttpClient.HttpClient, http),
-      ),
+      fetchAll(lookup).pipe(provideSlack({ token: lookup.appToken, apiUrl: config.server.slackApiUrl, http })),
     {
       capacity: 2_000,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(5) : Duration.seconds(30)),

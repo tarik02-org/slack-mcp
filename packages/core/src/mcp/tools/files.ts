@@ -1,5 +1,5 @@
 /** Files: upload (Slack's external upload flow) and read (metadata, and text content when small). */
-import * as Files from "@slack-mcp/slack/web/files";
+import * as Files from "@distilled.cloud/slack/files";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
@@ -11,6 +11,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
+import { toJson } from "./common.ts";
 import { failWithLog, invalid, ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -114,15 +115,18 @@ export const FileToolsLive = FileTools.toLayer(
 
       read_file: Effect.fn("Tools.read_file")(function* (params) {
         const principal = yield* CurrentPrincipal;
-        const info = yield* slack.run(principal, Files.info({ file: params.file }));
+        const info = yield* slack.run(principal, Files.filesInfo({ file: params.file }));
+        const file = yield* toJson(info.file);
         const fields = decodeFileFields(info.file);
         const readable = Option.filter(
           fields,
-          (file) =>
-            file.url_private_download !== undefined && (file.size ?? Infinity) <= maxReadBytes && isText(file.mimetype),
+          (candidate) =>
+            candidate.url_private_download !== undefined &&
+            (candidate.size ?? Infinity) <= maxReadBytes &&
+            isText(candidate.mimetype),
         );
         if (Option.isNone(readable) || readable.value.url_private_download === undefined) {
-          return { file: info.file, content: null };
+          return { file, content: null };
         }
         const token = yield* slack.userToken(principal);
         const downloaded = yield* http
@@ -137,7 +141,7 @@ export const FileToolsLive = FileTools.toLayer(
           );
         }
         const content = yield* downloaded.text.pipe(Effect.catchTag("HttpClientError", failWithLog(unreachable)));
-        return { file: info.file, content: content.slice(0, maxReadBytes) };
+        return { file, content: content.slice(0, maxReadBytes) };
       }),
     });
   }),

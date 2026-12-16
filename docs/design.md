@@ -178,8 +178,9 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
 - **Principal**: `Passthrough{identity, userToken, appToken?, tokenKey}` | `HostedUser{identity,
   userId}` (Better Auth user). `ownerKey` is the identity (section 2); `tokenKey` (SHA-256) keys the
   passthrough identity cache.
-- **Credential** (`@slack-mcp/slack/credential`): `UserToken | BotToken | AppToken | ClientSecret`,
-  `authorize(credential)` as one exhaustive request transform.
+- **Slack Web API** (`@distilled.cloud/slack`): typed Effect operations per Slack service,
+  `Credentials` with `Redacted` tokens and `apiBaseUrl`, plus `packages/core/src/slack/` for
+  Socket Mode, Prometheus call metrics, and narrow decoders for `unknown` item arrays.
 - **Installation** (hosted): Better Auth user → app, team, Slack user, scopes, sealed token (and
   refresh token), expiry.
 - **Subscription**: `mode = Passthrough | Hosted`, `target = Channel | Thread | Mentions |
@@ -197,11 +198,8 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
 
 ```
 packages/
-  slack/        @slack-mcp/slack: the Slack client, no server knowledge (lint-enforced)
-    codegen/                 SDK declarations → Effect Schemas; overrides.ts lists the 26 emitted methods
-    src/web/**               generated — do not edit
-    src/endpoint.ts, error.ts, credential.ts, SlackClient(Live).ts, rate-limit.ts, socket-mode.ts, telemetry.ts
   core/         @slack-mcp/core: the domain, runtime-agnostic (imports no runtime package; lint-enforced)
+    src/slack/               @distilled.cloud/slack wiring (telemetry, credentials), Socket Mode, narrow decoders
     src/config/              YAML + secret tags, schema, ServerConfig
     src/auth/                Principal, PassthroughAuth, HostedAuth (Better Auth on AuthDatabase), UserTokens
     src/http/                PrincipalMiddleware, ClientPreferencesMiddleware, routes, hosted-routes
@@ -454,8 +452,7 @@ formats the YAML too.
 | `release.yml` | master push                              | changesets/action keeps a "release: version packages" PR (bump + `CHANGELOG.md`); once merged, `ci tag-release` tags `vX.Y.Z`, then the same run builds binaries (linux x64/arm64 cross-built, darwin-arm64 on a macOS runner so it is code-signed), the multi-arch image `:X.Y.Z` + `:latest`, and the GitHub Release with the changelog section and the bundle and binaries as assets |
 | `preview.yml` | PR events, only with the `preview` label | image `:pr-<n>`, bundle + linux-x64 binary as an artifact, the sticky comment; teardown on close or label removal                                                                                                                                                                                                                                                                       |
 
-**Versioning**: changesets with `@slack-mcp/server` and `@slack-mcp/slack` fixed together; the
-infra package is ignored. Run `pnpm changeset` per user-facing change. 0.0.0 never tags; the
+**Versioning**: changesets on `@slack-mcp/server`; the infra package is ignored. Run `pnpm changeset` per user-facing change. 0.0.0 never tags; the
 pending `first-release` changeset makes 0.1.0. The release is built in the workflow that tags it,
 because tags pushed with `GITHUB_TOKEN` trigger no workflows.
 

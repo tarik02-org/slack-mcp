@@ -1,6 +1,6 @@
 /** Sending, scheduling, editing, and deleting messages; reactions. Every send and edit carries the footer. */
-import * as Chat from "@slack-mcp/slack/web/chat";
-import * as Reactions from "@slack-mcp/slack/web/reactions";
+import * as Chat from "@distilled.cloud/slack/chat";
+import * as Reactions from "@distilled.cloud/slack/reactions";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
@@ -145,7 +145,7 @@ export const MessagingToolsLive = MessagingTools.toLayer(
           principal,
           Chat.postMessage({
             channel: params.channel,
-            blocks: composed.blocks,
+            blocks: [...composed.blocks],
             ...(composed.text === undefined ? {} : { text: composed.text }),
             ...(params.thread_ts === undefined ? {} : { thread_ts: params.thread_ts }),
             ...(params.reply_broadcast === undefined ? {} : { reply_broadcast: params.reply_broadcast }),
@@ -164,7 +164,7 @@ export const MessagingToolsLive = MessagingTools.toLayer(
           Chat.scheduleMessage({
             channel: params.channel,
             post_at: at,
-            blocks: composed.blocks,
+            blocks: [...composed.blocks],
             ...(composed.text === undefined ? {} : { text: composed.text }),
             ...(params.thread_ts === undefined ? {} : { thread_ts: params.thread_ts }),
           }),
@@ -180,10 +180,10 @@ export const MessagingToolsLive = MessagingTools.toLayer(
         const { principal, composed } = yield* prepare(params);
         const edited = yield* slack.run(
           principal,
-          Chat.update({
+          Chat.updateChat({
             channel: params.channel,
             ts: params.ts,
-            blocks: composed.blocks,
+            blocks: [...composed.blocks],
             ...(composed.text === undefined ? {} : { text: composed.text }),
           }),
         );
@@ -191,20 +191,20 @@ export const MessagingToolsLive = MessagingTools.toLayer(
       }),
 
       delete_message: Effect.fn("Tools.delete_message")(function* (params) {
-        yield* slack.run(yield* CurrentPrincipal, Chat.delete({ channel: params.channel, ts: params.ts }));
+        yield* slack.run(yield* CurrentPrincipal, Chat.deleteChat({ channel: params.channel, ts: params.ts }));
       }),
 
       add_reaction: Effect.fn("Tools.add_reaction")(function* (params) {
         yield* slack.run(
           yield* CurrentPrincipal,
-          Reactions.add({ channel: params.channel, timestamp: params.ts, name: params.name }),
+          Reactions.addReaction({ channel: params.channel, timestamp: params.ts, name: params.name }),
         );
       }),
 
       remove_reaction: Effect.fn("Tools.remove_reaction")(function* (params) {
         yield* slack.run(
           yield* CurrentPrincipal,
-          Reactions.remove({ channel: params.channel, timestamp: params.ts, name: params.name }),
+          Reactions.removeReaction({ channel: params.channel, timestamp: params.ts, name: params.name }),
         );
       }),
     });

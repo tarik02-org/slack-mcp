@@ -1,18 +1,19 @@
 /** Search: messages and files through Slack search, channels and people through cached lists. */
-import * as Conversations from "@slack-mcp/slack/web/conversations";
-import { SearchFilesResponse, SearchMessagesResponse } from "@slack-mcp/slack/web/schemas";
-import type { Match } from "@slack-mcp/slack/web/schemas";
-import * as Emoji from "@slack-mcp/slack/web/emoji";
-import * as Search from "@slack-mcp/slack/web/search";
+import * as Conversations from "@distilled.cloud/slack/conversations";
+import * as Emoji from "@distilled.cloud/slack/emoji";
+import * as Search from "@distilled.cloud/slack/search";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
 import { MemberDirectory } from "../../mentions/MemberDirectory.ts";
 import { isPublicChannel } from "../../search/visibility.ts";
-import { asJson, mentionNames } from "./common.ts";
+import { decodeSlackChannel, decodeSlackSearchMatch } from "../../slack/shapes.ts";
+import type { SlackSearchMatch } from "../../slack/shapes.ts";
+import { mentionNames, toJson } from "./common.ts";
 import { ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -47,7 +48,7 @@ const FileIds = Schema.Array(Schema.Struct({ id: Schema.String }));
 const decodeFileIds = Schema.decodeUnknownOption(FileIds);
 
 /** A search match reduced to what identifies and quotes it. Slack's permalink names the thread of a reply. */
-export const compactMatch = (match: Match): typeof CompactMatch.Type => {
+export const compactMatch = (match: SlackSearchMatch): typeof CompactMatch.Type => {
   const threadTs = match.permalink === undefined ? null : URL.parse(match.permalink)?.searchParams.get("thread_ts");
   const files = decodeFileIds(match.files);
   return {
@@ -152,8 +153,6 @@ export const SearchEmojis = Tool.make("search_emojis", {
 
 export const SearchTools = Toolkit.make(SearchMessages, SearchFiles, SearchChannels, SearchUsers, SearchEmojis);
 
-const messagesJson = asJson(SearchMessagesResponse);
-const filesJson = asJson(SearchFilesResponse);
 /** Pages of `conversations.list` read per search; very large workspaces are searched partly. */
 const maxChannelPages = 10;
 
@@ -164,10 +163,10 @@ export const SearchToolsLive = SearchTools.toLayer(
 
     return SearchTools.of({
       search_emojis: Effect.fn("Tools.search_emojis")(function* (params) {
-        const answer = yield* slack.run(yield* CurrentPrincipal, Emoji.list());
+        const answer = yield* slack.run(yield* CurrentPrincipal, Emoji.listEmoji({}));
         const needle = params.query.toLowerCase().replaceAll(":", "");
         const emojis = Object.entries(answer.emoji)
-          .filter(([name]) => name.includes(needle))
+          .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[0].includes(needle))
           .slice(0, params.limit ?? 50)
           .map(([name, value]) => ({
             name,
@@ -180,29 +179,31 @@ export const SearchToolsLive = SearchTools.toLayer(
       search_messages: Effect.fn("Tools.search_messages")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Search.messages({
+          Search.searchMessages({
             query: params.query,
             count: params.count ?? 20,
             ...(params.page === undefined ? {} : { page: params.page }),
             ...(params.sort === undefined ? {} : { sort: params.sort }),
           }),
         );
-        const matches = answer.messages?.matches ?? [];
+        const rawMatches = answer.messages?.matches ?? [];
+        const entries = rawMatches.map((raw) => ({ raw, parsed: Option.getOrUndefined(decodeSlackSearchMatch(raw)) }));
         const kept =
-          params.include_private === true ? matches : matches.filter((match) => isPublicChannel(match.channel));
+          params.include_private === true ? entries : entries.filter((entry) => isPublicChannel(entry.parsed?.channel));
         const paging = answer.messages?.paging;
         const directory = yield* Effect.flatMap(slack.userToken(yield* CurrentPrincipal), members.forToken);
+        const matches =
+          params.full === true
+            ? yield* Effect.forEach(kept, (entry) => toJson(entry.raw))
+            : kept.map((entry) => compactMatch(entry.parsed ?? {}));
         return {
-          matches:
-            params.full === true
-              ? ((yield* messagesJson({ ok: true, messages: { matches: kept } })).messages?.matches ?? [])
-              : kept.map(compactMatch),
+          matches,
           page: paging?.page ?? params.page ?? 1,
           pages: paging?.pages ?? 1,
           total: paging?.total ?? answer.messages?.total ?? kept.length,
-          filtered_out: matches.length - kept.length,
+          filtered_out: entries.length - kept.length,
           mentions: mentionNames(
-            kept.map((match) => match.text),
+            kept.map((entry) => entry.parsed?.text),
             directory,
           ),
         };
@@ -211,14 +212,14 @@ export const SearchToolsLive = SearchTools.toLayer(
       search_files: Effect.fn("Tools.search_files")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Search.files({
+          Search.searchFiles({
             query: params.query,
             count: params.count ?? 20,
             ...(params.page === undefined ? {} : { page: params.page }),
             ...(params.sort === undefined ? {} : { sort: params.sort }),
           }),
         );
-        return { files: (yield* filesJson(answer)).files ?? null };
+        return { files: yield* toJson(answer.files ?? null) };
       }),
 
       search_channels: Effect.fn("Tools.search_channels")(function* (params) {
@@ -230,14 +231,19 @@ export const SearchToolsLive = SearchTools.toLayer(
         for (let page = 0; page < maxChannelPages && found.length < limit; page++) {
           const answer = yield* slack.run(
             principal,
-            Conversations.list({
+            Conversations.listConversations({
               limit: 1000,
               types: "public_channel,private_channel",
               exclude_archived: params.include_archived !== true,
               ...(cursor === undefined ? {} : { cursor }),
             }),
           );
-          for (const channel of answer.channels) {
+          for (const raw of answer.channels) {
+            const parsed = decodeSlackChannel(raw);
+            if (Option.isNone(parsed)) {
+              continue;
+            }
+            const channel = parsed.value;
             const text = [channel.name, channel.topic?.value, channel.purpose?.value].join(" ").toLowerCase();
             if (channel.id !== undefined && text.includes(needle)) {
               found.push({

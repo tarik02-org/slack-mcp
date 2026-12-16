@@ -1,15 +1,13 @@
 /** Slack Lists: read (metadata and records), create, rename or retitle, and add or edit records. */
-import * as Files from "@slack-mcp/slack/web/files";
-import * as SlackLists from "@slack-mcp/slack/web/slack-lists";
-import * as SlackListsItems from "@slack-mcp/slack/web/slack-lists-items";
-import { SlackListsItemsCreateResponse, SlackListsItemsListResponse } from "@slack-mcp/slack/web/schemas";
+import * as Files from "@distilled.cloud/slack/files";
+import * as Lists from "@distilled.cloud/slack/lists";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
-import { asJson } from "./common.ts";
+import { toJson } from "./common.ts";
 import { ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -86,9 +84,6 @@ export const UpdateListRecord = Tool.make("update_list_record", {
 
 export const ListTools = Toolkit.make(ReadList, CreateList, UpdateList, AddListRecord, UpdateListRecord);
 
-const recordsJson = asJson(SlackListsItemsListResponse);
-const recordJson = asJson(SlackListsItemsCreateResponse);
-
 export const ListToolsLive = ListTools.toLayer(
   Effect.gen(function* () {
     const slack = yield* SlackCalls;
@@ -96,36 +91,36 @@ export const ListToolsLive = ListTools.toLayer(
     return ListTools.of({
       read_list: Effect.fn("Tools.read_list")(function* (params) {
         const principal = yield* CurrentPrincipal;
-        const info = yield* slack.run(principal, Files.info({ file: params.list_id }));
+        const info = yield* slack.run(principal, Files.filesInfo({ file: params.list_id }));
         const records = yield* slack.run(
           principal,
-          SlackListsItems.list({
+          Lists.listItems({
             list_id: params.list_id,
             limit: params.limit ?? 100,
             ...(params.cursor === undefined ? {} : { cursor: params.cursor }),
             ...(params.archived === undefined ? {} : { archived: params.archived }),
           }),
         );
-        return { list: info.file, records: (yield* recordsJson(records)).items ?? [] };
+        return { list: yield* toJson(info.file), records: yield* toJson(records.items) };
       }),
 
       create_list: Effect.fn("Tools.create_list")(function* (params) {
         const created = yield* slack.run(
           yield* CurrentPrincipal,
-          SlackLists.create({
+          Lists.createSlackList({
             name: params.name,
-            ...(params.columns === undefined ? {} : { schema: params.columns }),
+            ...(params.columns === undefined ? {} : { schema: [...params.columns] }),
             ...(params.copy_from_list_id === undefined ? {} : { copy_from_list_id: params.copy_from_list_id }),
             ...(params.todo_mode === undefined ? {} : { todo_mode: params.todo_mode }),
           }),
         );
-        return { list_id: created.list_id ?? "" };
+        return { list_id: created.list_id };
       }),
 
       update_list: Effect.fn("Tools.update_list")(function* (params) {
         yield* slack.run(
           yield* CurrentPrincipal,
-          SlackLists.update({
+          Lists.updateSlackList({
             id: params.list_id,
             ...(params.name === undefined ? {} : { name: params.name }),
             ...(params.todo_mode === undefined ? {} : { todo_mode: params.todo_mode }),
@@ -136,19 +131,19 @@ export const ListToolsLive = ListTools.toLayer(
       add_list_record: Effect.fn("Tools.add_list_record")(function* (params) {
         const created = yield* slack.run(
           yield* CurrentPrincipal,
-          SlackListsItems.create({
+          Lists.createItem({
             list_id: params.list_id,
-            initial_fields: params.fields,
+            initial_fields: [...params.fields],
             ...(params.parent_record_id === undefined ? {} : { parent_item_id: params.parent_record_id }),
           }),
         );
-        return { record: (yield* recordJson(created)).item ?? null };
+        return { record: yield* toJson(created.item ?? null) };
       }),
 
       update_list_record: Effect.fn("Tools.update_list_record")(function* (params) {
         yield* slack.run(
           yield* CurrentPrincipal,
-          SlackListsItems.update({ list_id: params.list_id, cells: params.cells }),
+          Lists.updateItem({ list_id: params.list_id, cells: [...params.cells] }),
         );
       }),
     });

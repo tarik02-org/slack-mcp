@@ -22,7 +22,7 @@ const platformSeams: ReadonlyArray<string> = [
   "packages/server/src/auth/AuthDatabaseNode.ts",
 ];
 
-const packages = ["slack", "core", "server", "worker", "cloudflare"];
+const packages = ["core", "server", "worker", "cloudflare"];
 
 const noNodeImports = {
   group: ["node:*"],
@@ -41,12 +41,6 @@ const noRelativeIntoPackages = {
   message: "import another package by its name",
 };
 
-/** The Slack client knows nothing of the server. */
-const slackBoundary = {
-  regex: "^@slack-mcp/(core|server|worker|cloudflare)(/|$)",
-  message: "@slack-mcp/slack imports no other workspace package",
-};
-
 /** The domain knows no runtime: runtimes import it, never the other way. */
 const coreBoundary = {
   regex: "^@slack-mcp/(server|worker|cloudflare)(/|$)",
@@ -57,12 +51,6 @@ const coreBoundary = {
 const workerBoundary = {
   regex: "^(@slack-mcp/(server|cloudflare)|alchemy|@alchemy\\.run/|@cloudflare/|@effect/platform-|@effect/sql-)",
   message: "@slack-mcp/worker runs on any fetch host; platform bindings belong to the host package",
-};
-
-/** The codegen reads the SDK's declarations; nothing at runtime may depend on the SDK. */
-const noSlackSdk = {
-  regex: "^(@slack/web-api|@slack/types|typescript-compiler)(/|$)",
-  message: "the Slack SDK and the TypeScript compiler are codegen inputs only",
 };
 
 type ImportPattern = typeof noNodeImports | typeof noSql;
@@ -78,7 +66,7 @@ export default defineConfig({
   run: {
     tasks: {
       // Format, lint, and type-check every package in one pass, with Effect's checker.
-      lint: "pnpm --filter @slack-mcp/slack check:generated && effect-tsgo vp check",
+      lint: "effect-tsgo vp check",
       test: "vp test run",
     },
   },
@@ -102,7 +90,7 @@ export default defineConfig({
       "no-underscore-dangle": ["error", { allow: ["_tag"] }],
       // `Chat.postMessage` is Slack's Web API method; this server has no window.postMessage to guard.
       "unicorn/require-post-message-target-origin": "off",
-      "no-restricted-imports": restrictImports([noNodeImports, noSql, noRelativeIntoPackages, noSlackSdk]),
+      "no-restricted-imports": restrictImports([noNodeImports, noSql, noRelativeIntoPackages]),
       "no-restricted-globals": [
         "error",
         ...timers.map((name) => ({ name, message: timerMessage })),
@@ -111,40 +99,15 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["packages/slack/src/**"],
-        rules: {
-          "no-restricted-imports": restrictImports([
-            noNodeImports,
-            noSql,
-            noRelativeIntoPackages,
-            noSlackSdk,
-            slackBoundary,
-          ]),
-        },
-      },
-      {
-        // The generator compiles the SDK's declarations; it is the one place they are read.
-        files: ["packages/slack/codegen/**"],
-        rules: {
-          "no-restricted-imports": restrictImports([noNodeImports, noSql, noRelativeIntoPackages, slackBoundary]),
-        },
-      },
-      {
         files: ["packages/core/src/**"],
         rules: {
-          "no-restricted-imports": restrictImports([
-            noNodeImports,
-            noSql,
-            noRelativeIntoPackages,
-            noSlackSdk,
-            coreBoundary,
-          ]),
+          "no-restricted-imports": restrictImports([noNodeImports, noSql, noRelativeIntoPackages, coreBoundary]),
         },
       },
       {
         files: ["packages/worker/src/**"],
         rules: {
-          "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages, noSlackSdk, workerBoundary]),
+          "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages, workerBoundary]),
         },
       },
       {
@@ -154,7 +117,7 @@ export default defineConfig({
       },
       {
         files: ["packages/*/src/storage/**"],
-        rules: { "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages, noSlackSdk]) },
+        rules: { "no-restricted-imports": restrictImports([noNodeImports, noRelativeIntoPackages]) },
       },
       {
         // Scripts and codegen start through NodeRuntime.runMain, never a hand-run promise.
@@ -176,7 +139,7 @@ export default defineConfig({
       },
     ],
   },
-  fmt: { printWidth: 120, ignorePatterns: ["**/dist/**", "pnpm-lock.yaml", "packages/slack/src/web/**"] },
+  fmt: { printWidth: 120, ignorePatterns: ["**/dist/**", "pnpm-lock.yaml"] },
   test: {
     projects: [
       {

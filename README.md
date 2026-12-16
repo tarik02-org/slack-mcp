@@ -106,14 +106,13 @@ Toolchain versions are managed with `mise` (Node 26, pnpm 12, `actionlint`, `she
 ```bash
 mise install
 pnpm install
-pnpm check        # generated client check, formatting, lint, type-check, unit tests
+pnpm check        # formatting, lint, type-check, unit tests
 pnpm start        # run the Node server from source
 ```
 
 ### Workspace packages
 
-- `packages/slack` — generated Slack Web API client (`pnpm generate`) + transport, errors, and Socket Mode
-- `packages/core` — runtime-agnostic domain (config, auth, tools, events, subscriptions, webhooks, repositories)
+- `packages/core` — runtime-agnostic domain (config, auth, tools, events, subscriptions, webhooks, repositories, Socket Mode, `@distilled.cloud/slack` integration)
 - `packages/server` — Node runtime (HTTP, stdio, SQLite, pinned egress) and packaging
 - `packages/worker` — request-scoped server for fetch runtimes (stateless MCP, Web Crypto)
 - `packages/cloudflare` — Cloudflare Workers deployment (Alchemy, D1, cron)

@@ -2,6 +2,7 @@
  * Socket Mode over `effect/socket`: `apps.connections.open` for a wss url, one WebSocket per
  * connection, every envelope acknowledged before it is delivered, a new connection on `disconnect`.
  */
+import * as Apps from "@distilled.cloud/slack/apps";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -9,8 +10,6 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
-
-import * as AppsConnections from "./web/apps-connections.ts";
 
 const envelope = {
   envelope_id: Schema.String,
@@ -85,14 +84,13 @@ export const connection = (url: string) =>
     }),
   );
 
-const refused = (error: { readonly _tag: string }) =>
-  error._tag === "SlackUnauthorized" || error._tag === "SlackForbidden";
+const refused = (error: { readonly _tag: string }) => error._tag === "Unauthorized" || error._tag === "Forbidden";
 
 /**
- * Envelopes for the app whose app-level token the `SlackClient` sends, across reconnects. Fails
- * only when Slack refuses the token; transport failures reconnect with backoff.
+ * Envelopes for the app whose app-level token `@distilled.cloud/slack/Credentials` provides, across
+ * reconnects. Fails only when Slack refuses the token; transport failures reconnect with backoff.
  */
-export const envelopes = Stream.unwrap(Effect.map(AppsConnections.open(), (opened) => connection(opened.url))).pipe(
+export const envelopes = Stream.unwrap(Effect.map(Apps.connectionsOpen({}), (opened) => connection(opened.url))).pipe(
   Stream.repeat(Schedule.forever),
   // A refused token ends the stream and is the caller's to report; everything else is logged here and retried.
   Stream.tapError((error) =>

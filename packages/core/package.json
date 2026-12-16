@@ -14,7 +14,7 @@
     "@better-auth/cimd": "catalog:",
     "@better-auth/mcp": "catalog:",
     "@better-auth/oauth-provider": "catalog:",
-    "@slack-mcp/slack": "workspace:*",
+    "@distilled.cloud/slack": "catalog:",
     "better-auth": "catalog:",
     "effect": "catalog:",
     "html-escaper": "catalog:",

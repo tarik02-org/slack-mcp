@@ -1,19 +1,16 @@
 /** Conversations and their members: create a channel or open a DM, list members, a user's channels, reactions. */
-import * as Conversations from "@slack-mcp/slack/web/conversations";
-import * as Reactions from "@slack-mcp/slack/web/reactions";
-import {
-  ConversationsCreateResponse,
-  ConversationsOpenResponse,
-  UsersConversationsResponse,
-} from "@slack-mcp/slack/web/schemas";
-import * as Users from "@slack-mcp/slack/web/users";
+import * as Conversations from "@distilled.cloud/slack/conversations";
+import * as Reactions from "@distilled.cloud/slack/reactions";
+import * as Users from "@distilled.cloud/slack/users";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
-import { asJson } from "./common.ts";
+import { decodeSlackChannel, decodeSlackReactionsMessage } from "../../slack/shapes.ts";
+import { toJson } from "./common.ts";
 import { invalid, ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -22,7 +19,7 @@ const Page = {
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
   cursor: Schema.optionalKey(Schema.String),
 };
-const nextCursor = (metadata: { readonly next_cursor?: string } | undefined) =>
+const nextCursor = (metadata: { readonly next_cursor?: string | undefined } | undefined) =>
   metadata?.next_cursor === undefined || metadata.next_cursor === "" ? null : metadata.next_cursor;
 
 export const CreateConversation = Tool.make("create_conversation", {
@@ -74,10 +71,6 @@ export const GetReactions = Tool.make("get_reactions", {
 
 export const ConversationTools = Toolkit.make(CreateConversation, ListChannelMembers, ListUserChannels, GetReactions);
 
-const createdJson = asJson(ConversationsCreateResponse);
-const openedJson = asJson(ConversationsOpenResponse);
-const channelsJson = asJson(UsersConversationsResponse);
-
 export const ConversationToolsLive = ConversationTools.toLayer(
   Effect.gen(function* () {
     const slack = yield* SlackCalls;
@@ -90,26 +83,33 @@ export const ConversationToolsLive = ConversationTools.toLayer(
           if (users.length === 0 || users.length > 8) {
             return yield* invalid("give a channel `name`, or 1–8 `users` for a DM or group DM");
           }
-          const opened = yield* slack.run(principal, Conversations.open({ users: users.join(","), return_im: true }));
-          return { channel: (yield* openedJson(opened)).channel };
+          const opened = yield* slack.run(
+            principal,
+            Conversations.conversationsOpen({ users: users.join(","), return_im: true }),
+          );
+          return { channel: yield* toJson(opened.channel ?? null) };
         }
         const created = yield* slack.run(
           principal,
-          Conversations.create({
+          Conversations.createConversation({
             name: params.name,
             ...(params.is_private === undefined ? {} : { is_private: params.is_private }),
           }),
         );
-        if (users.length > 0 && created.channel.id !== undefined) {
-          yield* slack.run(principal, Conversations.invite({ channel: created.channel.id, users: users.join(",") }));
+        const createdChannel = Option.getOrUndefined(decodeSlackChannel(created.channel));
+        if (users.length > 0 && createdChannel?.id !== undefined) {
+          yield* slack.run(
+            principal,
+            Conversations.inviteConversation({ channel: createdChannel.id, users: users.join(",") }),
+          );
         }
-        return { channel: (yield* createdJson(created)).channel };
+        return { channel: yield* toJson(created.channel) };
       }),
 
       list_channel_members: Effect.fn("Tools.list_channel_members")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Conversations.members({
+          Conversations.conversationsMembers({
             channel: params.channel,
             limit: params.limit ?? 200,
             ...(params.cursor === undefined ? {} : { cursor: params.cursor }),
@@ -121,7 +121,7 @@ export const ConversationToolsLive = ConversationTools.toLayer(
       list_user_channels: Effect.fn("Tools.list_user_channels")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Users.conversations({
+          Users.usersConversations({
             types: params.types ?? "public_channel,private_channel,mpim,im",
             exclude_archived: params.include_archived !== true,
             limit: params.limit ?? 200,
@@ -130,7 +130,7 @@ export const ConversationToolsLive = ConversationTools.toLayer(
           }),
         );
         return {
-          channels: (yield* channelsJson(answer)).channels,
+          channels: yield* toJson(answer.channels),
           next_cursor: nextCursor(answer.response_metadata),
         };
       }),
@@ -138,9 +138,10 @@ export const ConversationToolsLive = ConversationTools.toLayer(
       get_reactions: Effect.fn("Tools.get_reactions")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Reactions.get({ channel: params.channel, timestamp: params.ts, full: true }),
+          Reactions.getReaction({ channel: params.channel, timestamp: params.ts, full: true }),
         );
-        return { reactions: answer.message?.reactions ?? [] };
+        const message = Option.getOrUndefined(decodeSlackReactionsMessage(answer.message));
+        return { reactions: message?.reactions ?? [] };
       }),
     });
   }),

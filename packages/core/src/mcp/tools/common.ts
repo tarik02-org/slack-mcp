@@ -8,6 +8,7 @@ import type { AppConfig } from "../../config/schema.ts";
 import type { Directory } from "../../mentions/MemberDirectory.ts";
 import type { Preferences } from "../ClientPreferences.ts";
 import { rewriteMentions } from "../../mentions/rewrite.ts";
+import { decodeJson } from "../../slack/shapes.ts";
 import { failWithLog, ToolFailure } from "./failure.ts";
 
 export const Blocks = Schema.Array(Schema.JsonObject);
@@ -57,14 +58,11 @@ export const mentionNames = (texts: ReadonlyArray<string | undefined>, directory
   return names;
 };
 
-/** A Slack response as plain JSON for a tool result (its schema's encoding). */
-export const asJson = <S extends Schema.Codec<unknown, Schema.Json>>(schema: S) => {
-  const encode = Schema.encodeEffect(schema);
-  return (value: S["Type"]) =>
-    encode(value).pipe(
-      Effect.catchTag(
-        "SchemaError",
-        failWithLog(new ToolFailure({ message: "Slack answered in an unexpected shape", code: "unexpected_response" })),
-      ),
-    );
-};
+/** A Slack value validated as plain JSON for a tool result. */
+export const toJson = (value: unknown) =>
+  decodeJson(value).pipe(
+    Effect.catchTag(
+      "SchemaError",
+      failWithLog(new ToolFailure({ message: "Slack answered in an unexpected shape", code: "unexpected_response" })),
+    ),
+  );

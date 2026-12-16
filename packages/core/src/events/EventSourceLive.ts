@@ -1,6 +1,5 @@
-import * as Credential from "@slack-mcp/slack/credential";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import * as SocketMode from "@slack-mcp/slack/socket-mode";
+import * as SlackCredentials from "@distilled.cloud/slack/Credentials";
+import * as SlackRetry from "@distilled.cloud/slack/Retry";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -9,6 +8,8 @@ import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { withSlackTelemetry } from "../slack/client.ts";
+import * as SocketMode from "../slack/socket-mode.ts";
 import { decodeEventCallback } from "./event.ts";
 import { EventFeedFailed, EventSource } from "./EventSource.ts";
 import type { EventFeed } from "./EventSource.ts";
@@ -17,7 +18,7 @@ import { received } from "./telemetry.ts";
 /** Socket Mode over the platform's WebSocket. */
 export const makeEventSource = Effect.fn("makeEventSource")(function* () {
   const config = yield* ServerConfig;
-  const http = yield* HttpClient.HttpClient;
+  const http = withSlackTelemetry(yield* HttpClient.HttpClient);
   const webSocket = yield* Socket.WebSocketConstructor;
 
   const events = (feed: EventFeed) =>
@@ -27,16 +28,12 @@ export const makeEventSource = Effect.fn("makeEventSource")(function* () {
       ),
       Stream.flattenIterable,
       Stream.tap(received("socket_mode")),
-      Stream.provide(
-        SlackClientLive({
-          credential: Credential.Credential.AppToken({ token: feed.appToken }),
-          apiUrl: config.server.slackApiUrl,
-        }),
-      ),
+      Stream.provide(SlackCredentials.credentials({ token: feed.appToken, apiBaseUrl: config.server.slackApiUrl })),
+      Stream.provideService(SlackRetry.Retry, { while: () => false }),
       Stream.provideService(HttpClient.HttpClient, http),
       Stream.provideService(Socket.WebSocketConstructor, webSocket),
       Stream.mapError((error) =>
-        error._tag === "SlackUnauthorized" || error._tag === "SlackForbidden"
+        error._tag === "Unauthorized" || error._tag === "Forbidden"
           ? new EventFeedFailed({ message: "Slack refused the app token", reason: "TokenRefused", cause: error })
           : new EventFeedFailed({ message: `Socket Mode failed: ${error._tag}`, reason: "Transport", cause: error }),
       ),

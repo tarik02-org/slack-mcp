@@ -8,6 +8,8 @@ catalog:
   ipaddr.js: ^2.5.0
   "@alchemy.run/github": ^2.0.0-beta.88
   "@distilled.cloud/github": ^1.0.0-rc.23
+  # Matches @alchemy.run/cloudflare's pinned @distilled.cloud/core@1.0.0-rc.23 to avoid duplicate core instances.
+  "@distilled.cloud/slack": 1.0.0-rc.23
   "@changesets/cli": ^3.2.0
   alchemy: ^2.0.0-beta.88
   "@alchemy.run/cloudflare": ^2.0.0-beta.88
@@ -23,7 +25,6 @@ catalog:
   "@effect/openapi-generator": ^4.2.1
   "@effect/tsgo": ^0.78.0
   "@effect/vitest": ^4.2.1
-  "@slack/web-api": ^8.8.0
   "@types/node": ^26.6.12
   # Exact: patches/effect@4.2.1.patch (MCP Events, GET SSE, HttpSessionOwner, non-transactional Migrator/D1) applies to this release only.
   effect: 4.2.1

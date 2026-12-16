@@ -1,4 +1,4 @@
-import type { SlackClient } from "@slack-mcp/slack/client";
+import type { SlackOpContext } from "@distilled.cloud/slack/Protocol";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
@@ -12,7 +12,7 @@ export class SlackCalls extends Context.Service<
   {
     readonly run: <A>(
       principal: Principal,
-      call: Effect.Effect<A, SlackCallError, SlackClient>,
+      call: Effect.Effect<A, SlackCallError, SlackOpContext>,
     ) => Effect.Effect<A, ToolFailure>;
     readonly userToken: (principal: Principal) => Effect.Effect<Redacted.Redacted, ToolFailure>;
   }

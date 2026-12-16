@@ -1,18 +1,30 @@
-import * as Credential from "@slack-mcp/slack/credential";
-import type { SlackClient } from "@slack-mcp/slack/client";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import { retryRateLimited } from "@slack-mcp/slack/rate-limit";
+import { SlackRateLimited } from "@distilled.cloud/slack/Errors";
+import type { SlackOpContext } from "@distilled.cloud/slack/Protocol";
+import type * as SlackRetry from "@distilled.cloud/slack/Retry";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 
 import type { Principal } from "../../auth/principal.ts";
 import { UserTokens } from "../../auth/UserTokens.ts";
 import { ServerConfig } from "../../config/ServerConfig.ts";
+import { provideSlack } from "../../slack/client.ts";
 import { failWithLog, slackFailures, ToolFailure } from "./failure.ts";
 import type { SlackCallError } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
+
+const maxRateLimitWait = Duration.seconds(5);
+
+// A short rate limit is waited out (the call did not run); a long one reaches the model with its wait.
+const shortRateLimitRetry: SlackRetry.Options = {
+  while: (error) =>
+    Predicate.isTagged(error, "SlackRateLimited") &&
+    error instanceof SlackRateLimited &&
+    (error.retryAfter === undefined || Duration.isLessThanOrEqualTo(error.retryAfter, maxRateLimitWait)),
+  backoff: { baseMs: 1_000, factor: 1, capMs: Duration.toMillis(maxRateLimitWait), maxRetries: 2, serverHint: true },
+};
 
 export const makeSlackCalls = Effect.fn("makeSlackCalls")(function* () {
   const config = yield* ServerConfig;
@@ -32,19 +44,11 @@ export const makeSlackCalls = Effect.fn("makeSlackCalls")(function* () {
 
   const run = Effect.fn("SlackCalls.run")(function* <A>(
     principal: Principal,
-    call: Effect.Effect<A, SlackCallError, SlackClient>,
+    call: Effect.Effect<A, SlackCallError, SlackOpContext>,
   ) {
     const token = yield* userToken(principal);
     return yield* call.pipe(
-      Effect.provide(
-        SlackClientLive({
-          credential: Credential.Credential.UserToken({ token }),
-          apiUrl: config.server.slackApiUrl,
-        }),
-      ),
-      Effect.provideService(HttpClient.HttpClient, http),
-      // A short rate limit is waited out (the call did not run); a long one reaches the model with its wait.
-      retryRateLimited({ times: 2, maxWait: Duration.seconds(5) }),
+      provideSlack({ token, apiUrl: config.server.slackApiUrl, http, retry: shortRateLimitRetry }),
       slackFailures,
     );
   });

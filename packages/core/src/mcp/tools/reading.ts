@@ -1,21 +1,16 @@
 /** Reading channels, threads, and people. Messages come back as Slack sends them, plus mention names. */
-import * as Conversations from "@slack-mcp/slack/web/conversations";
-import {
-  ConversationsHistoryResponse,
-  ConversationsRepliesResponse,
-  UsersInfoResponse,
-  UsersProfileGetResponse,
-} from "@slack-mcp/slack/web/schemas";
-import * as Users from "@slack-mcp/slack/web/users";
-import * as UsersProfile from "@slack-mcp/slack/web/users-profile";
+import * as Conversations from "@distilled.cloud/slack/conversations";
+import * as Users from "@distilled.cloud/slack/users";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { CurrentPrincipal } from "../../auth/principal.ts";
 import { MemberDirectory } from "../../mentions/MemberDirectory.ts";
-import { asJson, mentionNames } from "./common.ts";
+import { decodeSlackMessageText } from "../../slack/shapes.ts";
+import { mentionNames, toJson } from "./common.ts";
 import { ToolFailure } from "./failure.ts";
 import { SlackCalls } from "./SlackCalls.ts";
 
@@ -64,13 +59,11 @@ export const ReadUser = Tool.make("read_user", {
 
 export const ReadingTools = Toolkit.make(ReadChannel, ReadThread, ReadUser);
 
-const historyJson = asJson(ConversationsHistoryResponse);
-const repliesJson = asJson(ConversationsRepliesResponse);
-const userJson = asJson(UsersInfoResponse);
-const profileJson = asJson(UsersProfileGetResponse);
-
-const nextCursor = (metadata: { readonly next_cursor?: string } | undefined) =>
+const nextCursor = (metadata: { readonly next_cursor?: string | undefined } | undefined) =>
   metadata?.next_cursor === undefined || metadata.next_cursor === "" ? null : metadata.next_cursor;
+
+const messageTexts = (messages: ReadonlyArray<unknown>) =>
+  messages.map((message) => Option.getOrUndefined(decodeSlackMessageText(message))?.text);
 
 export const ReadingToolsLive = ReadingTools.toLayer(
   Effect.gen(function* () {
@@ -86,7 +79,7 @@ export const ReadingToolsLive = ReadingTools.toLayer(
       read_channel: Effect.fn("Tools.read_channel")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Conversations.history({
+          Conversations.conversationsHistory({
             channel: params.channel,
             limit: params.limit ?? 50,
             ...(params.cursor === undefined ? {} : { cursor: params.cursor }),
@@ -94,41 +87,39 @@ export const ReadingToolsLive = ReadingTools.toLayer(
             ...(params.latest === undefined ? {} : { latest: params.latest }),
           }),
         );
-        const json = yield* historyJson(answer);
         return {
-          messages: json.messages,
-          has_more: answer.has_more === true,
+          messages: yield* toJson(answer.messages),
+          has_more: answer.has_more,
           next_cursor: nextCursor(answer.response_metadata),
-          mentions: yield* names(answer.messages.map((message) => message.text)),
+          mentions: yield* names(messageTexts(answer.messages)),
         };
       }),
 
       read_thread: Effect.fn("Tools.read_thread")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Conversations.replies({
+          Conversations.conversationsReplies({
             channel: params.channel,
             ts: params.thread_ts,
             limit: params.limit ?? 100,
             ...(params.cursor === undefined ? {} : { cursor: params.cursor }),
           }),
         );
-        const json = yield* repliesJson(answer);
         return {
-          messages: json.messages,
+          messages: yield* toJson(answer.messages),
           has_more: answer.has_more === true,
           next_cursor: nextCursor(answer.response_metadata),
-          mentions: yield* names(answer.messages.map((message) => message.text)),
+          mentions: yield* names(messageTexts(answer.messages)),
         };
       }),
 
       read_user: Effect.fn("Tools.read_user")(function* (params) {
         const principal = yield* CurrentPrincipal;
-        const user = yield* slack.run(principal, Users.info({ user: params.user }));
-        const account = (yield* userJson(user)).user;
-        return yield* slack.run(principal, UsersProfile.get({ user: params.user, include_labels: true })).pipe(
-          Effect.flatMap(profileJson),
-          Effect.map((profile) => ({ user: account, profile: profile.profile })),
+        const user = yield* slack.run(principal, Users.usersInfo({ user: params.user }));
+        const account = yield* toJson(user.user ?? null);
+        return yield* slack.run(principal, Users.getProfile({ user: params.user, include_labels: true })).pipe(
+          Effect.flatMap((profile) => toJson(profile.profile)),
+          Effect.map((profile) => ({ user: account, profile })),
           // A sign-in without users.profile:read still answers what users.info knows.
           Effect.catchIf(
             (failure) => failure.code === "missing_scope",

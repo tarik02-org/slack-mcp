@@ -1,6 +1,4 @@
-import * as Credential from "@slack-mcp/slack/credential";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import * as OauthV2 from "@slack-mcp/slack/web/oauth-v2";
+import * as Oauth from "@distilled.cloud/slack/oauth";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -8,12 +6,11 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { SecretBox } from "../crypto/SecretBox.ts";
-import { issueOutline } from "../schemaIssues.ts";
+import { asRedacted, emptyToken, provideSlack } from "../slack/client.ts";
 import type { Installation } from "../storage/InstallationStore.ts";
 import { InstallationStore } from "../storage/InstallationStore.ts";
 import type { Principal } from "./principal.ts";
@@ -79,42 +76,33 @@ export const makeUserTokens = Effect.fn("makeUserTokens")(function* () {
         EncryptionUnavailable: (cause) => Effect.fail(unusable(cause)),
       }),
     );
-    const answer = yield* OauthV2.access({
+    const answer = yield* Oauth.v2Access({
       client_id: app.clientId,
-      client_secret: Redacted.value(app.clientSecret),
+      client_secret: app.clientSecret,
       grant_type: "refresh_token",
-      refresh_token: Redacted.value(refreshToken),
+      refresh_token: refreshToken,
     }).pipe(
-      Effect.provide(
-        SlackClientLive({
-          credential: Credential.Credential.ClientSecret({ clientId: app.clientId, clientSecret: app.clientSecret }),
-          apiUrl: config.server.slackApiUrl,
-        }),
-      ),
-      Effect.provideService(HttpClient.HttpClient, http),
-      // The answer carries tokens and a schema issue quotes it: keep where it failed, not the error.
-      Effect.catchTag("SchemaError", (error) =>
-        Effect.fail(unusable(`Slack's refresh answer did not decode: ${issueOutline(error).join("; ")}`)),
-      ),
+      provideSlack({ token: emptyToken, apiUrl: config.server.slackApiUrl, http }),
+      Effect.catchTag("SlackParseError", () => Effect.fail(unusable("Slack's refresh answer did not decode"))),
       Effect.mapError((error) => (error instanceof UserTokenUnavailable ? error : unusable(error))),
     );
     // A user token's refresh answers at the top level; older answers nest it under `authed_user`.
-    const accessToken = answer.access_token ?? answer.authed_user?.access_token;
-    const nextRefresh = answer.refresh_token ?? answer.authed_user?.refresh_token;
+    const rawToken = answer.access_token ?? answer.authed_user?.access_token;
+    const rawRefresh = answer.refresh_token ?? answer.authed_user?.refresh_token;
     const expiresIn = answer.expires_in ?? answer.authed_user?.expires_in;
-    if (accessToken === undefined) {
+    if (rawToken === undefined) {
       return yield* unusable("Slack's refresh answer carried no token");
     }
+    const token = asRedacted(rawToken);
     const now = yield* Clock.currentTimeMillis;
-    const token = Redacted.make(accessToken);
     yield* store
       .upsert({
         ...installation,
         sealedToken: yield* box.seal(token, context).pipe(Effect.mapError(unusable)),
         sealedRefreshToken:
-          nextRefresh === undefined
+          rawRefresh === undefined
             ? installation.sealedRefreshToken
-            : yield* box.seal(Redacted.make(nextRefresh), `${context}:refresh`).pipe(Effect.mapError(unusable)),
+            : yield* box.seal(asRedacted(rawRefresh), `${context}:refresh`).pipe(Effect.mapError(unusable)),
         expiresAt: expiresIn === undefined ? null : now + expiresIn * 1000,
         updatedAt: now,
       })

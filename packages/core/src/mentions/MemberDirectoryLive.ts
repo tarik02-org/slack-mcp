@@ -1,15 +1,16 @@
-import * as Credential from "@slack-mcp/slack/credential";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import * as Users from "@slack-mcp/slack/web/users";
+import * as Users from "@distilled.cloud/slack/users";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { provideSlack } from "../slack/client.ts";
+import { decodeSlackUser } from "../slack/shapes.ts";
 import { MemberDirectory } from "./MemberDirectory.ts";
 import type { Directory, DirectoryMember } from "./MemberDirectory.ts";
 import { directoryOf } from "./rewrite.ts";
@@ -25,8 +26,13 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
     const members: Array<DirectoryMember> = [];
     let cursor: string | undefined;
     for (let page = 0; page < maxPages; page++) {
-      const answer = yield* Users.list({ limit: 200, ...(cursor === undefined ? {} : { cursor }) });
-      for (const member of answer.members) {
+      const answer = yield* Users.listUsers({ limit: 200, ...(cursor === undefined ? {} : { cursor }) });
+      for (const raw of answer.members) {
+        const parsed = decodeSlackUser(raw);
+        if (Option.isNone(parsed)) {
+          continue;
+        }
+        const member = parsed.value;
         if (member.id === undefined || member.deleted === true) {
           continue;
         }
@@ -54,16 +60,7 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
   });
 
   const cache = yield* Cache.makeWith(
-    (token: Redacted.Redacted) =>
-      fetchMembers().pipe(
-        Effect.provide(
-          SlackClientLive({
-            credential: Credential.Credential.UserToken({ token }),
-            apiUrl: config.server.slackApiUrl,
-          }),
-        ),
-        Effect.provideService(HttpClient.HttpClient, http),
-      ),
+    (token: Redacted.Redacted) => fetchMembers().pipe(provideSlack({ token, apiUrl: config.server.slackApiUrl, http })),
     {
       capacity: 500,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.minutes(1)),

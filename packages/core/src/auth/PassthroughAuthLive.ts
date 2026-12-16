@@ -1,6 +1,4 @@
-import * as Credential from "@slack-mcp/slack/credential";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import * as Auth from "@slack-mcp/slack/web/auth";
+import * as Auth from "@distilled.cloud/slack/auth";
 import * as Cache from "effect/Cache";
 import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
@@ -11,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
 import { ServerConfig } from "../config/ServerConfig.ts";
+import { provideSlack } from "../slack/client.ts";
 import { AppNotAllowed, InvalidSlackToken, PassthroughDisabled, SlackUnavailable } from "./error.ts";
 import { PassthroughAuth } from "./PassthroughAuth.ts";
 import type { PassthroughRequest } from "./PassthroughAuth.ts";
@@ -27,15 +26,7 @@ export const makePassthroughAuth = Effect.fn("makePassthroughAuth")(function* ()
   // `auth.test` once per token per few minutes; a refusal is remembered briefly so a bad token cannot hammer Slack.
   const identities = yield* Cache.makeWith(
     (token: Redacted.Redacted) =>
-      Auth.test().pipe(
-        Effect.provide(
-          SlackClientLive({
-            credential: Credential.Credential.UserToken({ token }),
-            apiUrl: config.server.slackApiUrl,
-          }),
-        ),
-        Effect.provideService(HttpClient.HttpClient, http),
-      ),
+      Auth.testAuth({}).pipe(provideSlack({ token, apiUrl: config.server.slackApiUrl, http })),
     {
       capacity: 10_000,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.minutes(5) : Duration.seconds(30)),
@@ -50,20 +41,25 @@ export const makePassthroughAuth = Effect.fn("makePassthroughAuth")(function* ()
 
     const answer = yield* Cache.get(identities, request.userToken).pipe(
       Effect.catchTags({
-        SlackUnauthorized: () => Effect.fail(new InvalidSlackToken({ message: "Slack does not accept this token" })),
-        SlackForbidden: () => Effect.fail(new InvalidSlackToken({ message: "Slack does not accept this token" })),
-        SlackNotFound: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
-        SlackInvalidRequest: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+        Unauthorized: () => Effect.fail(new InvalidSlackToken({ message: "Slack does not accept this token" })),
+        Forbidden: () => Effect.fail(new InvalidSlackToken({ message: "Slack does not accept this token" })),
         SlackRateLimited: (cause) =>
           Effect.fail(new SlackUnavailable({ message: "Slack rate-limited auth.test", cause })),
-        SlackServerError: (cause) => Effect.fail(new SlackUnavailable({ message: "Slack failed auth.test", cause })),
-        SlackRefused: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
-        SlackUnexpectedStatus: (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+        TooManyRequests: (cause) =>
+          Effect.fail(new SlackUnavailable({ message: "Slack rate-limited auth.test", cause })),
         HttpClientError: (cause) => Effect.fail(new SlackUnavailable({ message: "Slack is unreachable", cause })),
-        SchemaError: (cause) =>
+        SlackParseError: (cause) =>
           Effect.fail(new SlackUnavailable({ message: "auth.test answered unexpectedly", cause })),
       }),
+      Effect.catchIf(
+        (cause) => cause._tag !== "InvalidSlackToken" && cause._tag !== "SlackUnavailable",
+        (cause) => Effect.fail(new SlackUnavailable({ message: "auth.test failed", cause })),
+      ),
     );
+
+    if (answer.team_id === undefined || answer.user_id === undefined) {
+      return yield* new SlackUnavailable({ message: "auth.test answered without team or user id" });
+    }
 
     // Slack sends `app_id` with `auth.test` for app tokens; without it an allow-list cannot pass.
     if (allowedApps.length > 0 && (answer.app_id === undefined || !allowedApps.includes(answer.app_id))) {

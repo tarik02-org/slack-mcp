@@ -2,10 +2,8 @@
  * Hosted sign-in over HTTP: Better Auth's routes and metadata, `/login` (to Slack OAuth), the Slack
  * OAuth callback, and the consent page. Slack OAuth is the only way in.
  */
-import * as Credential from "@slack-mcp/slack/credential";
-import { SlackClientLive } from "@slack-mcp/slack/client-live";
-import * as OauthV2 from "@slack-mcp/slack/web/oauth-v2";
-import * as Users from "@slack-mcp/slack/web/users";
+import * as Oauth from "@distilled.cloud/slack/oauth";
+import * as Users from "@distilled.cloud/slack/users";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
@@ -21,15 +19,16 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as UrlParams from "effect/http/UrlParams";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
+import type * as Redacted from "effect/Redacted";
 
 import { admitted } from "../auth/access.ts";
 import { HostedAuth } from "../auth/HostedAuth.ts";
-import { issueOutline } from "../schemaIssues.ts";
 import { accountEmail, signInScopes } from "../auth/hosted-identity.ts";
 import { installationTokenContext } from "../auth/UserTokensLive.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { SecretBox } from "../crypto/SecretBox.ts";
+import { asRedacted, emptyToken, provideSlack } from "../slack/client.ts";
+import { decodeSlackUser } from "../slack/shapes.ts";
 import { InstallationStore } from "../storage/InstallationStore.ts";
 import { consentPage as renderConsent, failurePage, signedInPage } from "./pages.ts";
 
@@ -170,32 +169,30 @@ const callback = Effect.gen(function* () {
     return yield* failure("This sign-in link expired; start again.");
   }
 
-  const slack = <A, E, R>(call: Effect.Effect<A, E, R>, credential: Credential.Credential) =>
-    call.pipe(
-      Effect.provide(SlackClientLive({ credential, apiUrl: config.server.slackApiUrl })),
-      Effect.provideService(HttpClient.HttpClient, http),
-    );
+  const slack = <A, E, R>(call: Effect.Effect<A, E, R>, token: Redacted.Redacted) =>
+    call.pipe(provideSlack({ token, apiUrl: config.server.slackApiUrl, http }));
   const exchanged = yield* slack(
-    OauthV2.access({
+    Oauth.v2Access({
       client_id: app.clientId,
-      client_secret: Redacted.value(app.clientSecret),
+      client_secret: app.clientSecret,
       code,
       redirect_uri: new URL("/oauth/slack/callback", config.server.publicUrl).href,
     }),
-    Credential.Credential.ClientSecret({ clientId: app.clientId, clientSecret: app.clientSecret }),
+    emptyToken,
   );
   const user = exchanged.authed_user;
   const teamId = exchanged.team?.id;
-  if (user?.access_token === undefined || user.id === undefined || teamId === undefined) {
+  if (user?.access_token === undefined || teamId === undefined) {
     return yield* failure("Slack granted no user token; the app needs user scopes.");
   }
   if (!admitted(config.access, { teamId, userId: user.id })) {
     yield* Effect.logWarning("sign-in refused by access").pipe(Effect.annotateLogs({ team: teamId, user: user.id }));
     return yield* failure("This server is not open to your Slack account.", 403);
   }
-  const token = Redacted.make(user.access_token);
-  const profile = yield* slack(Users.info({ user: user.id }), Credential.Credential.UserToken({ token }));
-  const email = profile.user.profile?.email;
+  const token = asRedacted(user.access_token);
+  const info = yield* slack(Users.usersInfo({ user: user.id }), token);
+  const profile = Option.getOrUndefined(decodeSlackUser(info.user));
+  const email = profile?.profile?.email;
   const identity = { teamId, userId: user.id };
 
   const signedIn = yield* hosted.signIn(
@@ -205,8 +202,8 @@ const callback = Effect.gen(function* () {
       slackUserId: user.id,
       email: accountEmail(identity, email),
       emailVerified: email !== undefined && email !== "",
-      name: profile.user.profile?.real_name ?? profile.user.name ?? user.id,
-      image: profile.user.profile?.image_72,
+      name: profile?.profile?.real_name ?? profile?.name ?? user.id,
+      image: profile?.profile?.image_72,
     },
     pending.value.continuation,
   );
@@ -220,9 +217,7 @@ const callback = Effect.gen(function* () {
     scopes: user.scope ?? "",
     sealedToken: yield* box.seal(token, context),
     sealedRefreshToken:
-      user.refresh_token === undefined
-        ? null
-        : yield* box.seal(Redacted.make(user.refresh_token), `${context}:refresh`),
+      user.refresh_token === undefined ? null : yield* box.seal(asRedacted(user.refresh_token), `${context}:refresh`),
     expiresAt: user.expires_in === undefined ? null : now + user.expires_in * 1000,
     updatedAt: now,
   });
@@ -239,21 +234,28 @@ const callback = Effect.gen(function* () {
   );
 }).pipe(
   Effect.catchTags({
-    SlackUnauthorized: failed("Slack refused the sign-in."),
-    SlackForbidden: failed("Slack refused the sign-in."),
-    SlackNotFound: failed("Slack refused the sign-in."),
-    SlackInvalidRequest: (error) => failed(`Slack refused the sign-in (${error.code}).`)(error),
+    Unauthorized: failed("Slack refused the sign-in."),
+    Forbidden: failed("Slack refused the sign-in."),
+    NotFound: failed("Slack refused the sign-in."),
+    BadRequest: failed("Slack refused the sign-in."),
+    Conflict: failed("Slack refused the sign-in."),
+    Locked: failed("Slack is busy; try again.", 503),
+    UnprocessableEntity: failed("Slack refused the sign-in."),
+    SlackError: (error) => failed(`Slack refused the sign-in (${error.code}).`)(error),
     SlackRateLimited: failed("Slack is busy; try again.", 503),
-    SlackServerError: failed("Slack is unavailable; try again.", 503),
-    SlackRefused: (error) => failed(`Slack refused the sign-in (${error.code}).`)(error),
-    SlackUnexpectedStatus: failed("Slack is unavailable; try again.", 503),
+    TooManyRequests: failed("Slack is busy; try again.", 503),
+    InternalServerError: failed("Slack is unavailable; try again.", 503),
+    BadGateway: failed("Slack is unavailable; try again.", 503),
+    ServiceUnavailable: failed("Slack is unavailable; try again.", 503),
+    GatewayTimeout: failed("Slack is unavailable; try again.", 503),
+    SlackHttpError: failed("Slack is unavailable; try again.", 503),
     HttpClientError: failed("Slack is unreachable; try again.", 503),
-    // The token exchange's answer carries tokens and a schema issue quotes it: log where it failed, not the error.
-    SchemaError: (error) =>
-      Effect.logError("sign-in failed: Slack answered unexpectedly").pipe(
-        Effect.annotateLogs({ issues: issueOutline(error).join("; ") }),
+    SlackParseError: (error) =>
+      Effect.logError("sign-in failed: Slack answered unexpectedly", Cause.fail(error)).pipe(
         Effect.andThen(failure("Slack answered unexpectedly.", 502)),
       ),
+    InvalidInput: failed("Sign-in failed; try again.", 500),
+    SdkError: failed("Sign-in failed; try again.", 500),
     StorageError: failed("Try again later.", 503),
     EncryptionUnavailable: failed("This server cannot store tokens (no encryption key).", 500),
     HostedAuthFailed: failed("Sign-in failed; try again.", 500),

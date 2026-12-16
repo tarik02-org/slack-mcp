@@ -25,7 +25,7 @@ jobs:
       - name: Set up
         uses: ./.github/actions/setup
 
-      - name: Lint, type-check, test, and check the generated client
+      - name: Lint, type-check, and test
         run: pnpm check
 
       - name: Lint the workflows

@@ -1,5 +1,5 @@
 /** Canvases: read as markdown, create, and edit by section. */
-import * as Canvases from "@slack-mcp/slack/web/canvases";
+import * as Canvases from "@distilled.cloud/slack/canvases";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as Effect from "effect/Effect";
@@ -70,13 +70,13 @@ export const CanvasToolsLive = CanvasTools.toLayer(
           yield* CurrentPrincipal,
           Canvases.getContent({ canvas_id: params.canvas_id, content_type: params.format ?? "markdown" }),
         );
-        return { content: answer.content ?? "" };
+        return { content: answer.content };
       }),
 
       create_canvas: Effect.fn("Tools.create_canvas")(function* (params) {
         const answer = yield* slack.run(
           yield* CurrentPrincipal,
-          Canvases.create({
+          Canvases.createCanvase({
             document_content: { type: "markdown", markdown: params.markdown },
             ...(params.title === undefined ? {} : { title: params.title }),
             ...(params.channel === undefined ? {} : { channel_id: params.channel }),
@@ -88,7 +88,7 @@ export const CanvasToolsLive = CanvasTools.toLayer(
       edit_canvas: Effect.fn("Tools.edit_canvas")(function* (params) {
         yield* slack.run(
           yield* CurrentPrincipal,
-          Canvases.edit({
+          Canvases.editCanvase({
             canvas_id: params.canvas_id,
             changes: params.changes.map((change) => ({
               operation: change.operation,
