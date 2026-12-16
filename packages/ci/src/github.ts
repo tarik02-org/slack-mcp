@@ -60,6 +60,11 @@ export const uploadAsset = Effect.fn("uploadAsset")(function* (
   const http = yield* HttpClient.HttpClient;
   const creds = yield* yield* GitHubCredentials.Credentials;
   const uploadsUrl = creds.apiBaseUrl.replace("://api.", "://uploads.");
+  const contentType = name.endsWith(".tar.gz")
+    ? "application/gzip"
+    : name.endsWith(".zip")
+      ? "application/zip"
+      : "application/octet-stream";
   const request = yield* HttpClientRequest.post(
     `${uploadsUrl}/repos/${target.owner}/${target.repo}/releases/${releaseId}/assets`,
   ).pipe(
@@ -68,7 +73,7 @@ export const uploadAsset = Effect.fn("uploadAsset")(function* (
     HttpClientRequest.acceptJson,
     HttpClientRequest.setHeader("x-github-api-version", Protocol.API_VERSION),
     HttpClientRequest.setHeader("user-agent", creds.userAgent),
-    HttpClientRequest.bodyFile(file, { contentType: "application/octet-stream" }),
+    HttpClientRequest.bodyFile(file, { contentType }),
     Effect.provideService(FileSystem.FileSystem, fs),
   );
   yield* http.pipe(HttpClient.filterStatusOk).execute(request);
