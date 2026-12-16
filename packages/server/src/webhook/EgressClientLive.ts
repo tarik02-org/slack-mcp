@@ -23,6 +23,23 @@ const timeout = Duration.seconds(10);
 
 const familyOf = (address: string) => (address.includes(":") ? 6 : 4);
 
+const findBlocked = (error: unknown): EgressBlocked | undefined => {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current !== undefined && current !== null; depth++) {
+    if (current instanceof EgressBlocked) {
+      return current;
+    }
+    if (typeof current === "object" && "reason" in current && current.reason !== undefined) {
+      current = current.reason;
+    } else if (typeof current === "object" && "cause" in current && current.cause !== undefined) {
+      current = current.cause;
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+};
+
 export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
   const rules = (yield* ServerConfig).webhooks.egress.allow;
   const dns = yield* Dns.Dns;
@@ -44,13 +61,25 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
         Effect.runCallbackWith(context)(admitted, {
           onExit: (exit) => {
             if (Exit.isFailure(exit)) {
-              callback(new Error(`cannot resolve ${hostname}`, { cause: Cause.squash(exit.cause) }), []);
+              const error = Cause.squash(exit.cause);
+              callback(
+                error instanceof Error
+                  ? error
+                  : new EgressUnreachable({ message: `cannot resolve ${hostname}`, cause: error }),
+                [],
+              );
               return;
             }
             const allowed = exit.value;
             const [first] = allowed;
             if (first === undefined) {
-              callback(new Error(`no address of ${hostname} is admitted by the egress policy`), []);
+              callback(
+                new EgressBlocked({
+                  message: `no address of ${hostname} is admitted by the egress policy`,
+                  reason: "BlockedAddress",
+                }),
+                [],
+              );
             } else if (options.all === true) {
               callback(
                 null,
@@ -99,7 +128,9 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
     return yield* client.execute(request).pipe(
       Effect.flatMap((response) => Effect.as(Stream.runDrain(response.stream), response.status)),
       Effect.timeout(timeout),
-      Effect.mapError((cause) => new EgressUnreachable({ message: `cannot reach ${new URL(url).host}`, cause })),
+      Effect.mapError(
+        (cause) => findBlocked(cause) ?? new EgressUnreachable({ message: `cannot reach ${new URL(url).host}`, cause }),
+      ),
     );
   });
 
