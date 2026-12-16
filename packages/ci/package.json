@@ -7,6 +7,7 @@
   "type": "module",
   "sideEffects": false,
   "dependencies": {
+    "@distilled.cloud/github": "catalog:",
     "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   }

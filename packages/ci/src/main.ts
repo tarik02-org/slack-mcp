@@ -1,4 +1,5 @@
 /** The workflows' release, nightly and preview steps: `node packages/ci/src/main.ts <command>`. */
+import * as GitHubCredentials from "@distilled.cloud/github/Credentials";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -18,7 +19,10 @@ import { publishRelease, tagRelease } from "./release.ts";
 const versionArgument = Argument.String("version");
 
 const withGitHub = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provide(effect, GitHubLive.pipe(Layer.provide(NodeHttpClient.layerUndici)));
+  Effect.provide(
+    effect,
+    GitHubLive.pipe(Layer.provide(Layer.mergeAll(GitHubCredentials.CredentialsFromEnv, NodeHttpClient.layerUndici))),
+  );
 
 const command = Command.make("ci").pipe(
   Command.withSubcommands([

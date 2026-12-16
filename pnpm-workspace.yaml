@@ -7,6 +7,7 @@ catalog:
   "@types/html-escaper": ^3.0.4
   ipaddr.js: ^2.5.0
   "@alchemy.run/github": ^2.0.0-beta.88
+  "@distilled.cloud/github": ^1.0.0-rc.23
   "@changesets/cli": ^3.2.0
   alchemy: ^2.0.0-beta.88
   "@alchemy.run/cloudflare": ^2.0.0-beta.88

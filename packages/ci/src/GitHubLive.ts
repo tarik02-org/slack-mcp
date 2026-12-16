@@ -1,168 +1,195 @@
+import * as GitHubCredentials from "@distilled.cloud/github/Credentials";
+import * as Git from "@distilled.cloud/github/git";
+import * as Packages from "@distilled.cloud/github/packages";
+import * as Repos from "@distilled.cloud/github/repos";
+import * as Users from "@distilled.cloud/github/users";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { flow } from "effect/Function";
-import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
-import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
-import { ContainerVersion, GitHub, GitHubError, Release } from "./GitHub.ts";
-import type { ReleaseFields } from "./GitHub.ts";
+import { GitHub, GitHubError } from "./GitHub.ts";
+import type { ContainerVersion, Release, ReleaseFields } from "./GitHub.ts";
 
-const Ref = Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) });
-const Owner = Schema.Struct({ type: Schema.String });
-
-const decodeRef = HttpClientResponse.schemaBodyJson(Ref);
-const decodeRelease = HttpClientResponse.schemaBodyJson(Release);
-const decodeOwner = HttpClientResponse.schemaBodyJson(Owner);
-const decodeVersions = HttpClientResponse.schemaBodyJson(Schema.Array(ContainerVersion));
-
-const perPage = 100;
-
-type Failure = HttpClientError.HttpClientError | Schema.SchemaError | PlatformError.PlatformError;
-
-/** Any failure of `operation` as a `GitHubError`, keeping the status GitHub answered. */
-const failure =
+/** Maps any `@distilled.cloud/github` or HTTP error into `GitHubError`. */
+const failAs =
   (operation: string) =>
-  <A, R>(effect: Effect.Effect<A, Failure, R>) =>
-    Effect.mapError(effect, (error) => {
-      const status =
-        error._tag === "HttpClientError" && error.reason._tag === "StatusCodeError"
-          ? error.reason.response.status
-          : undefined;
-      return status === undefined
-        ? new GitHubError({ message: `GitHub: ${operation} failed`, cause: error })
-        : new GitHubError({ message: `GitHub: ${operation} failed (${status})`, status, cause: error });
-    });
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.mapError(effect, (cause) => new GitHubError({ message: `GitHub: ${operation} failed`, cause }));
 
-/** `Option.none()` when GitHub answers 404. */
-const optional = <A, R>(effect: Effect.Effect<A, GitHubError, R>) =>
+/** `Option.none()` when GitHub answers `NotFound`. */
+const optional = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.asSome,
     Effect.catchIf(
-      (error) => error.status === 404,
+      (error) => error._tag === "NotFound",
       () => Effect.succeedNone,
     ),
   );
 
-const json = (body: unknown) => ({ body: HttpBody.jsonUnsafe(body) });
+const toRelease = (release: Repos.Release): Release => ({
+  id: release.id,
+  tag_name: release.tag_name,
+  assets: release.assets.map((asset) => ({ id: asset.id, name: asset.name })),
+});
+
+const toContainerVersion = (version: Packages.PackageVersion): ContainerVersion => ({
+  id: version.id,
+  metadata: { container: { tags: version.metadata?.container?.tags ?? [] } },
+});
 
 export const makeGitHub = Effect.fn("makeGitHub")(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const token = yield* Config.Redacted("GITHUB_TOKEN");
+  const http = yield* HttpClient.HttpClient;
+  const credentials = yield* GitHubCredentials.Credentials;
   const repository = yield* Config.String("GITHUB_REPOSITORY");
-  const apiUrl = yield* Config.String("GITHUB_API_URL").pipe(Config.withDefault("https://api.github.com"));
-  const uploadsUrl = apiUrl.replace("://api.", "://uploads.");
+  const [owner = "", repo = ""] = repository.split("/");
+  const packageName = repo.toLowerCase();
 
-  const authed = (yield* HttpClient.HttpClient).pipe(
-    HttpClient.mapRequest(
-      flow(
-        HttpClientRequest.bearerToken(Redacted.value(token)),
-        HttpClientRequest.acceptJson,
-        HttpClientRequest.setHeader("x-github-api-version", "2022-11-28"),
-        // GitHub refuses requests without a User-Agent.
-        HttpClientRequest.setHeader("user-agent", "slack-mcp-ci"),
-      ),
-    ),
-    HttpClient.filterStatusOk,
+  const provide = <A, E>(effect: Effect.Effect<A, E, GitHubCredentials.Credentials | HttpClient.HttpClient>) =>
+    effect.pipe(
+      Effect.provideService(GitHubCredentials.Credentials, credentials),
+      Effect.provideService(HttpClient.HttpClient, http),
+    );
+
+  const isOrg = yield* provide(Users.getByUsername({ username: owner })).pipe(
+    Effect.map((user) => user.type === "Organization"),
+    failAs(`reading owner ${owner}`),
+    Effect.cached,
   );
-  const api = authed.pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl(apiUrl)));
-  const repo = `/repos/${repository}`;
 
   const tag = (name: string) =>
-    api.get(`${repo}/git/ref/tags/${name}`).pipe(
-      Effect.flatMap(decodeRef),
+    provide(Git.getRef({ owner, repo, ref: `tags/${name}` })).pipe(
       Effect.map((ref) => ref.object.sha),
-      failure(`reading tag ${name}`),
       optional,
+      failAs(`reading tag ${name}`),
     );
 
   const createTag = (name: string, sha: string) =>
-    api
-      .post(`${repo}/git/refs`, json({ ref: `refs/tags/${name}`, sha }))
-      .pipe(Effect.asVoid, failure(`creating tag ${name}`));
+    provide(Git.createRef({ owner, repo, ref: `refs/tags/${name}`, sha })).pipe(
+      Effect.asVoid,
+      failAs(`creating tag ${name}`),
+    );
 
   const moveTag = Effect.fn("GitHub.moveTag")(function* (name: string, sha: string) {
     if (Option.isNone(yield* tag(name))) {
       yield* createTag(name, sha);
     } else {
-      yield* api.patch(`${repo}/git/refs/tags/${name}`, json({ sha, force: true })).pipe(failure(`moving tag ${name}`));
+      yield* provide(Git.updateRef({ owner, repo, ref: `tags/${name}`, sha, force: true })).pipe(
+        Effect.asVoid,
+        failAs(`moving tag ${name}`),
+      );
     }
   });
 
   const deleteTag = (name: string) =>
-    api
-      .del(`${repo}/git/refs/tags/${name}`)
-      .pipe(Effect.asVoid, failure(`deleting tag ${name}`), optional, Effect.asVoid);
+    provide(Git.deleteRef({ owner, repo, ref: `tags/${name}` })).pipe(
+      optional,
+      Effect.asVoid,
+      failAs(`deleting tag ${name}`),
+    );
 
   const releaseByTag = (name: string) =>
-    api
-      .get(`${repo}/releases/tags/${name}`)
-      .pipe(Effect.flatMap(decodeRelease), failure(`reading release ${name}`), optional);
+    provide(Repos.getReleaseByTag({ owner, repo, tag: name })).pipe(
+      Effect.map(toRelease),
+      optional,
+      failAs(`reading release ${name}`),
+    );
 
   const createRelease = (name: string, fields: ReleaseFields) =>
-    api
-      .post(`${repo}/releases`, json({ tag_name: name, ...fields }))
-      .pipe(Effect.flatMap(decodeRelease), failure(`creating release ${name}`));
+    provide(Repos.createRelease({ owner, repo, tag_name: name, ...fields })).pipe(
+      Effect.map(toRelease),
+      failAs(`creating release ${name}`),
+    );
 
   const updateRelease = (id: number, fields: ReleaseFields) =>
-    api
-      .patch(`${repo}/releases/${id}`, json(fields))
-      .pipe(Effect.flatMap(decodeRelease), failure(`updating release ${id}`));
+    provide(Repos.updateRelease({ owner, repo, release_id: id, ...fields })).pipe(
+      Effect.map(toRelease),
+      failAs(`updating release ${id}`),
+    );
 
   const deleteRelease = (id: number) =>
-    api.del(`${repo}/releases/${id}`).pipe(Effect.asVoid, failure(`deleting release ${id}`), optional, Effect.asVoid);
+    provide(Repos.deleteRelease({ owner, repo, release_id: id })).pipe(
+      optional,
+      Effect.asVoid,
+      failAs(`deleting release ${id}`),
+    );
 
   const deleteAsset = (id: number) =>
-    api.del(`${repo}/releases/assets/${id}`).pipe(Effect.asVoid, failure(`deleting asset ${id}`));
-
-  const uploadAsset = (release: number, file: string, name: string) =>
-    HttpClientRequest.post(`${uploadsUrl}${repo}/releases/${release}/assets`).pipe(
-      HttpClientRequest.setUrlParam("name", name),
-      HttpClientRequest.bodyFile(file, { contentType: "application/octet-stream" }),
-      Effect.flatMap(authed.execute),
+    provide(Repos.deleteReleaseAsset({ owner, repo, asset_id: id })).pipe(
       Effect.asVoid,
-      Effect.provideService(FileSystem.FileSystem, fs),
-      failure(`uploading ${name}`),
+      failAs(`deleting asset ${id}`),
     );
 
-  const [owner = "", repositoryName = ""] = repository.split("/");
-  const packageRoot = yield* api.get(`/users/${owner}`).pipe(
-    Effect.flatMap(decodeOwner),
-    Effect.map(
-      (kind) =>
-        `/${kind.type === "Organization" ? "orgs" : "users"}/${owner}/packages/container/${repositoryName.toLowerCase()}`,
-    ),
-    failure(`reading the owner ${owner}`),
-    Effect.cached,
-  );
+  // `@distilled.cloud/github`'s `Repos.uploadReleaseAsset` targets `apiBaseUrl` without a binary body;
+  // binary asset uploads go directly to `uploads.github.com` using the same resolved credentials.
+  const uploadAsset = Effect.fn("GitHub.uploadAsset")(function* (release: number, file: string, name: string) {
+    const creds = yield* credentials.pipe(failAs("resolving GitHub credentials"));
+    const uploadsUrl = creds.apiBaseUrl.replace("://api.", "://uploads.");
+    const request = yield* HttpClientRequest.post(
+      `${uploadsUrl}/repos/${owner}/${repo}/releases/${release}/assets`,
+    ).pipe(
+      HttpClientRequest.setUrlParam("name", name),
+      HttpClientRequest.bearerToken(Redacted.value(creds.token)),
+      HttpClientRequest.acceptJson,
+      HttpClientRequest.setHeader("x-github-api-version", "2022-11-28"),
+      HttpClientRequest.setHeader("user-agent", creds.userAgent),
+      HttpClientRequest.bodyFile(file, { contentType: "application/octet-stream" }),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      failAs(`reading ${file}`),
+    );
+    yield* http
+      .pipe(HttpClient.filterStatusOk)
+      .execute(request)
+      .pipe(Effect.asVoid, failAs(`uploading ${name}`));
+  });
 
   const containerVersions = Effect.gen(function* () {
-    const root = yield* packageRoot;
-    const versions: Array<ContainerVersion> = [];
-    for (let page = 1; ; page += 1) {
-      const batch = yield* api
-        .get(`${root}/versions`, { urlParams: { per_page: perPage, page } })
-        .pipe(Effect.flatMap(decodeVersions), failure("listing container versions"));
-      versions.push(...batch);
-      if (batch.length < perPage) {
-        return versions;
-      }
-    }
-  }).pipe(optional, Effect.map(Option.getOrElse((): ReadonlyArray<ContainerVersion> => [])));
+    const list = (yield* isOrg)
+      ? yield* provide(
+          Stream.runCollect(
+            Packages.getAllPackageVersionsForPackageOwnedByOrg.items({
+              org: owner,
+              package_type: "container",
+              package_name: packageName,
+              per_page: 100,
+            }),
+          ),
+        ).pipe(optional, failAs("listing container versions"))
+      : yield* provide(
+          Packages.getAllPackageVersionsForPackageOwnedByUser({
+            username: owner,
+            package_type: "container",
+            package_name: packageName,
+          }),
+        ).pipe(optional, failAs("listing container versions"));
+    return Option.match(list, {
+      onNone: (): ReadonlyArray<ContainerVersion> => [],
+      onSome: (versions) => [...versions].map(toContainerVersion),
+    });
+  });
 
-  const deleteContainerVersion = (id: number) =>
-    packageRoot.pipe(
-      Effect.flatMap((root) => api.del(`${root}/versions/${id}`).pipe(failure(`deleting container version ${id}`))),
-      Effect.asVoid,
-    );
+  const deleteContainerVersion = Effect.fn("GitHub.deleteContainerVersion")(function* (id: number) {
+    const call = (yield* isOrg)
+      ? Packages.deletePackageVersionForOrg({
+          org: owner,
+          package_type: "container",
+          package_name: packageName,
+          package_version_id: id,
+        })
+      : Packages.deletePackageVersionForUser({
+          username: owner,
+          package_type: "container",
+          package_name: packageName,
+          package_version_id: id,
+        });
+    yield* provide(call).pipe(Effect.asVoid, failAs(`deleting container version ${id}`));
+  });
 
   return GitHub.of({
     repository,
