@@ -12,7 +12,7 @@ Runs a single-user passthrough server over `stdin`/`stdout` with an in-memory da
 
 ```bash
 # Directly via mise (Linux, macOS, Windows — auto-downloads the signed binary + verifies SHA256SUMS)
-SLACK_USER_TOKEN=xoxp-... mise x github:tarik02/slack-mcp -- slack-mcp stdio
+SLACK_USER_TOKEN=xoxp-... mise x github:tarik02-org/slack-mcp -- slack-mcp stdio
 
 # Or from a downloaded release binary
 SLACK_USER_TOKEN=xoxp-... ./slack-mcp stdio
@@ -37,7 +37,7 @@ docker run --rm -p 8080:8080 \
   -v "$PWD/config.yaml:/config/config.yaml:ro" \
   -v slack-mcp-data:/data \
   -e SLACK_MCP_ENCRYPTION_KEY="$(head -c32 /dev/urandom | base64)" \
-  ghcr.io/tarik02/slack-mcp:latest
+  ghcr.io/tarik02-org/slack-mcp:latest
 ```
 
 The MCP endpoint is served at `http://localhost:8080/mcp` and health checks at `GET /healthz`.
