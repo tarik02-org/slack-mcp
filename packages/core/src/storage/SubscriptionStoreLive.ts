@@ -116,17 +116,17 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
                    ${record.lifetimeMillis}, ${record.expiresAt}, ${yield* encodeJson(record.memory)}, 0, 1, ${createdAt})`;
   }, failing("subscription.insert"));
 
-  const get = (id: string) => one(id).pipe(Effect.map(Option.map(toRecord)), failing("subscription.get"));
-  const listByOwner = (owner: string) =>
-    byOwner(owner).pipe(
-      Effect.map((rows) => rows.map(toRecord)),
-      failing("subscription.list"),
-    );
-  const activeFor = (appId: string, teamId: string) =>
-    active({ appId, teamId }).pipe(
-      Effect.map((rows) => rows.map(toRecord)),
-      failing("subscription.active"),
-    );
+  const get = Effect.fn("SubscriptionStore.get")(function* (id: string) {
+    return Option.map(yield* one(id), toRecord);
+  }, failing("subscription.get"));
+
+  const listByOwner = Effect.fn("SubscriptionStore.listByOwner")(function* (owner: string) {
+    return (yield* byOwner(owner)).map(toRecord);
+  }, failing("subscription.list"));
+
+  const activeFor = Effect.fn("SubscriptionStore.activeFor")(function* (appId: string, teamId: string) {
+    return (yield* active({ appId, teamId })).map(toRecord);
+  }, failing("subscription.active"));
 
   const setMemory = Effect.fn("SubscriptionStore.setMemory")(function* (id: string, memory: ReadonlyArray<string>) {
     yield* sql`UPDATE subscription SET memory = ${yield* encodeJson(memory)} WHERE id = ${id}`;
@@ -161,41 +161,46 @@ export const makeSubscriptionStore = Effect.fn("makeSubscriptionStore")(function
     };
   }, failing("inbox.read"));
 
-  const markRead = (id: string, seq: number, expiresAt: number | null) =>
-    (expiresAt === null
-      ? sql`UPDATE subscription SET read_cursor = MAX(read_cursor, ${seq}) WHERE id = ${id}`
-      : sql`UPDATE subscription SET read_cursor = MAX(read_cursor, ${seq}), expires_at = ${expiresAt} WHERE id = ${id}`
-    ).pipe(Effect.asVoid, failing("subscription.markRead"));
+  const markRead = Effect.fn("SubscriptionStore.markRead")(function* (
+    id: string,
+    seq: number,
+    expiresAt: number | null,
+  ) {
+    if (expiresAt === null) {
+      yield* sql`UPDATE subscription SET read_cursor = MAX(read_cursor, ${seq}) WHERE id = ${id}`;
+    } else {
+      yield* sql`UPDATE subscription SET read_cursor = MAX(read_cursor, ${seq}), expires_at = ${expiresAt} WHERE id = ${id}`;
+    }
+  }, failing("subscription.markRead"));
 
-  const end = (id: string, reason: string, forgetAt: number) =>
-    sql`UPDATE subscription SET status = 'Ended', ended_reason = ${reason}, expires_at = ${forgetAt}
-        WHERE id = ${id} AND status = 'Active'`.pipe(Effect.asVoid, failing("subscription.end"));
+  const end = Effect.fn("SubscriptionStore.end")(function* (id: string, reason: string, forgetAt: number) {
+    yield* sql`UPDATE subscription SET status = 'Ended', ended_reason = ${reason}, expires_at = ${forgetAt}
+        WHERE id = ${id} AND status = 'Active'`;
+  }, failing("subscription.end"));
 
-  const due = (now: number) =>
-    dueRows(now).pipe(
-      Effect.map((rows) => rows.map(toRecord)),
-      failing("subscription.due"),
-    );
-  const remove = (id: string) =>
-    sql`DELETE FROM subscription WHERE id = ${id}`.pipe(Effect.asVoid, failing("subscription.remove"));
+  const due = Effect.fn("SubscriptionStore.due")(function* (now: number) {
+    return (yield* dueRows(now)).map(toRecord);
+  }, failing("subscription.due"));
 
-  const firstDelivery = (eventId: string, now: number) =>
-    sql`INSERT INTO processed_event (event_id, received_at) VALUES (${eventId}, ${now})
-        ON CONFLICT (event_id) DO NOTHING RETURNING event_id`.pipe(
-      Effect.map((rows) => rows.length > 0),
-      failing("event.dedupe"),
-    );
+  const remove = Effect.fn("SubscriptionStore.remove")(function* (id: string) {
+    yield* sql`DELETE FROM subscription WHERE id = ${id}`;
+  }, failing("subscription.remove"));
+
+  const firstDelivery = Effect.fn("SubscriptionStore.firstDelivery")(function* (eventId: string, now: number) {
+    const rows = yield* sql`INSERT INTO processed_event (event_id, received_at) VALUES (${eventId}, ${now})
+        ON CONFLICT (event_id) DO NOTHING RETURNING event_id`;
+    return rows.length > 0;
+  }, failing("event.dedupe"));
 
   const countActive = sql`SELECT COUNT(*) AS count FROM subscription WHERE status = 'Active'`.pipe(
     Effect.map((rows) => Number(rows[0]?.["count"] ?? 0)),
     failing("subscription.countActive"),
   );
 
-  const prune = (before: number) =>
-    Effect.andThen(
-      sql`DELETE FROM inbox_event WHERE received_at < ${before}`,
-      sql`DELETE FROM processed_event WHERE received_at < ${before}`,
-    ).pipe(Effect.asVoid, failing("prune"));
+  const prune = Effect.fn("SubscriptionStore.prune")(function* (before: number) {
+    yield* sql`DELETE FROM inbox_event WHERE received_at < ${before}`;
+    yield* sql`DELETE FROM processed_event WHERE received_at < ${before}`;
+  }, failing("prune"));
 
   const endPassthrough = Effect.fn("SubscriptionStore.endPassthrough")(function* (reason: string, forgetAt: number) {
     const rows = yield* passthroughRows(undefined);

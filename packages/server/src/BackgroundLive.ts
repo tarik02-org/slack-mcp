@@ -15,13 +15,17 @@ import { ServerConfig } from "@slack-mcp/core/config/ServerConfig";
 import { Subscriptions } from "@slack-mcp/core/subscriptions/Subscriptions";
 import { DeliveryWorker } from "@slack-mcp/core/webhook/DeliveryWorker";
 
-export const BackgroundForked = Layer.effect(
-  Background,
-  Effect.gen(function* () {
-    const fibers = yield* FiberSet.make();
-    return Background.of({ run: (effect) => Effect.asVoid(FiberSet.run(fibers, effect)) });
-  }),
-);
+export const makeBackgroundForked = Effect.fn("makeBackgroundForked")(function* () {
+  const fibers = yield* FiberSet.make();
+
+  const run = Effect.fn("Background.run")(function* (effect: Effect.Effect<void>) {
+    yield* FiberSet.run(fibers, effect);
+  });
+
+  return Background.of({ run });
+});
+
+export const BackgroundForked = Layer.effect(Background, makeBackgroundForked());
 
 export const BackgroundLoops = Layer.effectDiscard(
   Effect.gen(function* () {

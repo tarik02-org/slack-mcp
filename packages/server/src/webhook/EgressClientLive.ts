@@ -77,13 +77,13 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
     const addresses = parseAddress(hostname) === undefined ? yield* resolve(hostname) : [hostname];
     const decisions = addresses.map((address) => decide(url, address, rules));
     const denied = decisions.find((decision) => decision._tag === "Denied");
-    if (decisions.some((decision) => decision._tag === "Allowed")) {
-      return url;
+    if (!decisions.some((decision) => decision._tag === "Allowed")) {
+      return yield* new EgressBlocked({
+        message: `webhook target refused by the egress policy (${url.host})`,
+        reason: denied?._tag === "Denied" ? denied.reason : "InvalidAddress",
+      });
     }
-    return yield* new EgressBlocked({
-      message: `webhook target refused by the egress policy (${url.host})`,
-      reason: denied?._tag === "Denied" ? denied.reason : "InvalidAddress",
-    });
+    return undefined;
   });
 
   const post = Effect.fn("EgressClient.post")(function* (
@@ -103,7 +103,7 @@ export const makeEgressClient = Effect.fn("makeEgressClient")(function* () {
     );
   });
 
-  return EgressClient.of({ check: (url) => Effect.asVoid(check(url)), post });
+  return EgressClient.of({ check, post });
 });
 
 export const EgressClientLive = Layer.effect(EgressClient, makeEgressClient()).pipe(Layer.provide(NodeDns.layer));

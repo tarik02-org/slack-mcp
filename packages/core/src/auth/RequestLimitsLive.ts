@@ -7,6 +7,7 @@ import * as RateLimiter from "effect/persistence/RateLimiter";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { TooManyRequests } from "./error.ts";
 import { ownerKey } from "./principal.ts";
+import type { Principal } from "./principal.ts";
 import { RequestLimits } from "./RequestLimits.ts";
 
 export const makeRequestLimits = Effect.fn("makeRequestLimits")(function* () {
@@ -29,10 +30,15 @@ export const makeRequestLimits = Effect.fn("makeRequestLimits")(function* () {
       ),
     );
 
-  return RequestLimits.of({
-    identity: (principal) => consume(`identity:${ownerKey(principal)}`, limits.requestsPerSecond),
-    address: (address) => consume(`address:${address}`, limits.addressRequestsPerSecond),
+  const identity = Effect.fn("RequestLimits.identity")(function* (principal: Principal) {
+    yield* consume(`identity:${ownerKey(principal)}`, limits.requestsPerSecond);
   });
+
+  const address = Effect.fn("RequestLimits.address")(function* (client: string) {
+    yield* consume(`address:${client}`, limits.addressRequestsPerSecond);
+  });
+
+  return RequestLimits.of({ identity, address });
 });
 
 export const RequestLimitsLive = Layer.effect(RequestLimits, makeRequestLimits());

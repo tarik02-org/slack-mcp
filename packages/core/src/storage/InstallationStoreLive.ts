@@ -47,8 +47,8 @@ export const makeInstallationStore = Effect.fn("makeInstallationStore")(function
           RETURNING app_id AS "appId", continuation, expires_at AS "expiresAt"`,
   });
 
-  const upsert = (installation: Installation) =>
-    sql`INSERT INTO slack_installation (app_id, team_id, slack_user_id, user_id, enterprise_id, scopes, token,
+  const upsert = Effect.fn("InstallationStore.upsert")(function* (installation: Installation) {
+    yield* sql`INSERT INTO slack_installation (app_id, team_id, slack_user_id, user_id, enterprise_id, scopes, token,
           refresh_token, expires_at, updated_at)
         VALUES (${installation.appId}, ${installation.teamId}, ${installation.slackUserId}, ${installation.userId},
           ${installation.enterpriseId}, ${installation.scopes}, ${installation.sealedToken},
@@ -56,26 +56,28 @@ export const makeInstallationStore = Effect.fn("makeInstallationStore")(function
         ON CONFLICT (app_id, team_id, slack_user_id) DO UPDATE SET
           user_id = excluded.user_id, enterprise_id = excluded.enterprise_id, scopes = excluded.scopes,
           token = excluded.token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at,
-          updated_at = excluded.updated_at`.pipe(Effect.asVoid, failing("installation.upsert"));
+          updated_at = excluded.updated_at`;
+  }, failing("installation.upsert"));
 
-  const latestForUser = (userId: string) => latest(userId).pipe(failing("installation.latest"));
+  const latestForUser = Effect.fn("InstallationStore.latestForUser")(function* (userId: string) {
+    return yield* latest(userId);
+  }, failing("installation.latest"));
 
-  const putState = (stateHash: string, state: OAuthState, expiresAt: number) =>
-    sql`INSERT INTO slack_oauth_state (state_hash, app_id, continuation, expires_at)
-        VALUES (${stateHash}, ${state.appId}, ${state.continuation}, ${expiresAt})`.pipe(
-      Effect.asVoid,
-      failing("oauthState.put"),
+  const putState = Effect.fn("InstallationStore.putState")(function* (
+    stateHash: string,
+    state: OAuthState,
+    expiresAt: number,
+  ) {
+    yield* sql`INSERT INTO slack_oauth_state (state_hash, app_id, continuation, expires_at)
+        VALUES (${stateHash}, ${state.appId}, ${state.continuation}, ${expiresAt})`;
+  }, failing("oauthState.put"));
+
+  const takeState = Effect.fn("InstallationStore.takeState")(function* (stateHash: string, now: number) {
+    const row = yield* takeRow(stateHash);
+    return Option.flatMap(row, (value) =>
+      value.expiresAt > now ? Option.some({ appId: value.appId, continuation: value.continuation }) : Option.none(),
     );
-
-  const takeState = (stateHash: string, now: number) =>
-    takeRow(stateHash).pipe(
-      Effect.map(
-        Option.flatMap((row) =>
-          row.expiresAt > now ? Option.some({ appId: row.appId, continuation: row.continuation }) : Option.none(),
-        ),
-      ),
-      failing("oauthState.take"),
-    );
+  }, failing("oauthState.take"));
 
   return InstallationStore.of({ upsert, latestForUser, putState, takeState });
 });

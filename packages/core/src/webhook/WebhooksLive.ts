@@ -97,8 +97,17 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
     return { webhook, secret: yield* issueClaim(id) };
   });
 
-  const list = (owner: string) => store.listByOwner(owner);
-  const get = (owner: string, id: string) => Effect.map(owned(owner, id), (stored) => stored.webhook);
+  const list = Effect.fn("Webhooks.list")(function* (owner: string) {
+    return yield* store.listByOwner(owner);
+  });
+
+  const get = Effect.fn("Webhooks.get")(function* (owner: string, id: string) {
+    return (yield* owned(owner, id)).webhook;
+  });
+
+  const removeOwnedBy = Effect.fn("Webhooks.removeOwnedBy")(function* (owner: string) {
+    yield* store.removeByOwner(owner);
+  });
 
   const remove = Effect.fn("Webhooks.remove")(function* (owner: string, id: string) {
     yield* owned(owner, id);
@@ -177,7 +186,7 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
     list,
     get,
     remove,
-    removeOwnedBy: store.removeByOwner,
+    removeOwnedBy,
     rotateSecret,
     test,
     deliveries,

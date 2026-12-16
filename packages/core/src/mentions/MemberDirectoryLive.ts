@@ -70,15 +70,17 @@ export const makeMemberDirectory = Effect.fn("makeMemberDirectory")(function* ()
     },
   );
 
-  const forToken = (userToken: Redacted.Redacted) =>
-    Cache.get(cache, userToken).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("users.list failed; mentions stay as written").pipe(
-          Effect.annotateLogs({ error: error._tag }),
-          Effect.as<Directory>({ handles: new Map(), members: [] }),
-        ),
+  const forToken = Effect.fn("MemberDirectory.forToken")(
+    function* (userToken: Redacted.Redacted) {
+      return yield* Cache.get(cache, userToken);
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("users.list failed; mentions stay as written").pipe(
+        Effect.annotateLogs({ error: error._tag }),
+        Effect.as<Directory>({ handles: new Map(), members: [] }),
       ),
-    );
+    ),
+  );
 
   return MemberDirectory.of({ forToken });
 });
