@@ -3,6 +3,9 @@ import * as Repos from "@distilled.cloud/github/repos";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 import { optional, repoFromEnv, uploadAsset } from "./github.ts";
@@ -27,6 +30,38 @@ export const changelogSection = (changelog: string, version: string) => {
     .trim();
   return section === "" ? undefined : section;
 };
+
+const ChangesetStatus = Schema.Struct({
+  releases: Schema.Array(Schema.Struct({ name: Schema.String, newVersion: Schema.String })),
+});
+const decodeChangesetStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(ChangesetStatus));
+
+/** Computes `release: <version>` from pending changesets for the version PR title and commit message. */
+export const releaseTitle = Effect.scoped(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    // Effect 4 marks `effect/process` unstable; it is the Effect platform API for spawning subprocesses.
+    // oxlint-disable-next-line effecttsgo/unstable-api-usage
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "slack-mcp-changeset-" });
+    const file = path.join(dir, "status.json");
+    // oxlint-disable-next-line effecttsgo/unstable-api-usage
+    const command = ChildProcess.make("pnpm", ["changeset", "status", `--output=${file}`], {
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    const code = yield* spawner.exitCode(command);
+    if (code !== 0 || !(yield* fs.exists(file))) {
+      yield* setOutputs({ title: "release: version packages" });
+      return;
+    }
+    const status = yield* decodeChangesetStatus(yield* fs.readFileString(file));
+    const next = status.releases.find((release) => release.name === "@slack-mcp/server");
+    const title = next === undefined ? "release: version packages" : `release: ${next.newVersion}`;
+    yield* setOutputs({ title });
+  }),
+);
 
 /** After a version PR merges: tags `vX.Y.Z` once and tells the workflow whether it released. */
 export const tagRelease = Effect.gen(function* () {

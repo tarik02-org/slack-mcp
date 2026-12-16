@@ -32,13 +32,17 @@ jobs:
       - name: Set up
         uses: ./.github/actions/setup
 
+      - name: Compute the release title
+        id: title
+        run: node packages/ci/src/main.ts release-title
+
       - name: Open or update the version PR
         id: changesets
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           version-script: pnpm version-packages
-          pr-title: "release: version packages"
-          commit-message: "release: version packages"
+          pr-title: ${{ steps.title.outputs.title }}
+          commit-message: ${{ steps.title.outputs.title }}
           create-github-releases: false
           push-git-tags: false
         env:

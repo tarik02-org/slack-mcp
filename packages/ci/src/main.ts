@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import { collectBinaries, packExe, writeChecksums } from "./binaries.ts";
 import { nightlyVersion, publishNightly } from "./nightly.ts";
 import { deletePreview, publishPreview } from "./preview.ts";
-import { publishRelease, tagRelease } from "./release.ts";
+import { publishRelease, releaseTitle, tagRelease } from "./release.ts";
 
 const versionArgument = Argument.String("version");
 
@@ -22,6 +22,7 @@ const withGitHub = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 const command = Command.make("ci").pipe(
   Command.withSubcommands([
+    Command.make("release-title", {}, () => releaseTitle),
     Command.make("tag-release", {}, () => withGitHub(tagRelease)),
     Command.make("publish-release", { version: versionArgument }, ({ version }) => withGitHub(publishRelease(version))),
     Command.make("nightly-version", {}, () => nightlyVersion),
