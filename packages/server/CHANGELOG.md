@@ -1,5 +1,12 @@
 # @slack-mcp/server
 
+## 0.1.1
+
+### Patch Changes
+
+- 688b791: Package release binaries as `.tar.gz` (Linux/macOS, with executable bit set) and `.zip` (Windows)
+  archives containing `slack-mcp` / `slack-mcp.exe` and `LICENSE`.
+
 ## 0.1.0
 
 ### Minor Changes
