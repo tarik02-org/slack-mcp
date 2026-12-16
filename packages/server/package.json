@@ -1,0 +1,26 @@
+{
+  "name": "@slack-mcp/server",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "pack": "vp pack",
+    "pack:exe": "vp pack --exe -d dist/exe"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@slack-mcp/core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  }
+}

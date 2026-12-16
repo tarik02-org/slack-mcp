@@ -1,0 +1,18 @@
+{
+  "name": "@slack-mcp/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The server for request-scoped hosts: stateless MCP over fetch and Web Crypto; hosts add storage, config and waitUntil.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./*": "./src/*.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@better-auth/oauth-provider": "catalog:",
+    "@slack-mcp/core": "workspace:*",
+    "effect": "catalog:"
+  }
+}

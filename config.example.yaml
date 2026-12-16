@@ -1,0 +1,55 @@
+# Copy to config.yaml (ignored by git) or point SLACK_MCP_CONFIG at your own file.
+# Secrets are never written here: `!env NAME`, `!env? NAME` (optional), `!file /path`.
+server:
+  publicUrl: http://localhost:8080
+  port: 8080
+  host: 127.0.0.1
+  database: ./data/slack-mcp.sqlite
+  # 32 bytes, base64 (`head -c32 /dev/urandom | base64`): webhooks and hosted tokens are sealed with it.
+  encryptionKey: !env? SLACK_MCP_ENCRYPTION_KEY
+  # Enables hosted sign-in (with at least one app below).
+  authSecret: !env? SLACK_MCP_AUTH_SECRET
+
+# Apps users sign in through (hosted mode); their events reach the server on its own feed.
+apps: []
+#  - id: A0CPGBNNY10
+#    name: Bob's agent
+#    clientId: "167637844023.12798396780034"
+#    clientSecret: !env BOB_AGENT_CLIENT_SECRET
+#    # users:read and users:read.email are always added (Better Auth needs an email).
+#    userScopes: [channels:history, groups:history, im:history, mpim:history, channels:read, groups:read,
+#      im:read, mpim:read, channels:write, groups:write, im:write, mpim:write, chat:write, reactions:read,
+#      reactions:write, emoji:read, search:read, files:read, files:write, canvases:read, canvases:write,
+#      lists:read, lists:write]
+#    events: { _tag: SocketMode, appToken: !file /run/secrets/bob-agent-xapp }
+#    # A chosen footer is forced; leave `footer` out to let clients set their own text (`clientOverride`).
+#    attribution: { footer: "*Sent using* {appName}", clientOverride: false }
+
+# Who may use this server (any mode); empty lists do not restrict.
+# access: { teams: [T0123ABCD], users: [U0456EFGH] }
+
+# What this deployment offers; everything is on by default.
+# features: { subscriptions: true, webhooks: true, socketMode: true, deniedTools: [delete_message] }
+
+# Per Slack identity (any mode) and per client address; behind a proxy set server.clientAddressHeader.
+limits: { requestsPerSecond: 5, addressRequestsPerSecond: 20, maxSubscriptions: 20, maxWebhooks: 20 }
+
+passthrough:
+  enabled: true
+  allowedApps: []
+  # Without `footer`: `*Sent using* {appName}`, and clients may replace the text.
+  attribution: {}
+
+subscriptions:
+  backfillDays: 7
+
+webhooks:
+  egress: { allow: [] }
+
+# observability:
+#   logLevel: Info            # Trace | Debug | Info | Warn | Error | None
+#   logFormat: json           # pretty (default) | json | logfmt
+#   # OTLP/HTTP (JSON): traces (every Effect.fn span), logs and metrics.
+#   otlp: { endpoint: "http://otel-collector:4318", headers: { authorization: !env OTLP_AUTH } }
+#   # Prometheus text at GET /metrics on the main port; set a token unless the path is private.
+#   prometheus: { path: /metrics, token: !env METRICS_TOKEN }

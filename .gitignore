@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.sqlite
+*.sqlite-*
+.env
+config.local.yaml
+build/
+.alchemy/
+.wrangler

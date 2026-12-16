@@ -1,0 +1,14 @@
+{
+  "name": "@slack-mcp/ci",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Release, nightly and preview steps the workflows run: `node packages/ci/src/main.ts <command>`.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "dependencies": {
+    "@distilled.cloud/github": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:"
+  }
+}

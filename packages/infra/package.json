@@ -1,0 +1,19 @@
+{
+  "name": "@slack-mcp/infra",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Alchemy programs run from CI: the sticky PR preview comment (hosting comes later).",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "preview:deploy": "alchemy deploy src/preview.run.ts --stage \"pr-$PR_NUMBER\" --yes",
+    "preview:destroy": "alchemy destroy src/preview.run.ts --stage \"pr-$PR_NUMBER\" --yes"
+  },
+  "dependencies": {
+    "@alchemy.run/github": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  }
+}

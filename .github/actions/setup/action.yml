@@ -1,0 +1,32 @@
+name: Setup
+description: Toolchain from mise.toml (Node, pnpm, CI tools) and the workspace's dependencies.
+
+inputs:
+  filter:
+    description: Install only these workspace packages and their dependencies (a pnpm `--filter`); all when empty.
+    default: ""
+
+runs:
+  using: composite
+
+  steps:
+    - name: Install the toolchain
+      uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+
+    - name: Locate the pnpm store
+      id: pnpm-store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the pnpm store
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile ${FILTER:+--filter "$FILTER"}
+      env:
+        FILTER: ${{ inputs.filter }}

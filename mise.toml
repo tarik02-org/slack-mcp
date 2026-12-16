@@ -1,0 +1,8 @@
+[tools]
+# Exact versions: CI, the Docker image (node) and `packageManager` (pnpm) must agree.
+node = "26.13.1"
+pnpm = "12.16.1"
+
+# CI tooling: actionlint, which shellchecks the workflows' `run:` blocks.
+actionlint = "1.7.12"
+shellcheck = "0.12.0"

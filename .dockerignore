@@ -1,0 +1,3 @@
+# The image takes only the prebuilt bundle.
+*
+!packages/server/dist/server.mjs
