@@ -97,6 +97,11 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
     }
   });
 
+  const deleteTag = (name: string) =>
+    api
+      .del(`${repo}/git/refs/tags/${name}`)
+      .pipe(Effect.asVoid, failure(`deleting tag ${name}`), optional, Effect.asVoid);
+
   const releaseByTag = (name: string) =>
     api
       .get(`${repo}/releases/tags/${name}`)
@@ -111,6 +116,9 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
     api
       .patch(`${repo}/releases/${id}`, json(fields))
       .pipe(Effect.flatMap(decodeRelease), failure(`updating release ${id}`));
+
+  const deleteRelease = (id: number) =>
+    api.del(`${repo}/releases/${id}`).pipe(Effect.asVoid, failure(`deleting release ${id}`), optional, Effect.asVoid);
 
   const deleteAsset = (id: number) =>
     api.del(`${repo}/releases/assets/${id}`).pipe(Effect.asVoid, failure(`deleting asset ${id}`));
@@ -161,9 +169,11 @@ export const makeGitHub = Effect.fn("makeGitHub")(function* () {
     tag,
     createTag,
     moveTag,
+    deleteTag,
     releaseByTag,
     createRelease,
     updateRelease,
+    deleteRelease,
     deleteAsset,
     uploadAsset,
     containerVersions,

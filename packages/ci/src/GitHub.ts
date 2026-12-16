@@ -36,9 +36,11 @@ export class GitHub extends Context.Service<
     readonly createTag: (name: string, sha: string) => Effect.Effect<void, GitHubError>;
     /** Points `name` at `sha`, creating it or moving it (force). */
     readonly moveTag: (name: string, sha: string) => Effect.Effect<void, GitHubError>;
+    readonly deleteTag: (name: string) => Effect.Effect<void, GitHubError>;
     readonly releaseByTag: (tag: string) => Effect.Effect<Option.Option<Release>, GitHubError>;
     readonly createRelease: (tag: string, fields: ReleaseFields) => Effect.Effect<Release, GitHubError>;
     readonly updateRelease: (id: number, fields: ReleaseFields) => Effect.Effect<Release, GitHubError>;
+    readonly deleteRelease: (id: number) => Effect.Effect<void, GitHubError>;
     readonly deleteAsset: (id: number) => Effect.Effect<void, GitHubError>;
     readonly uploadAsset: (release: number, file: string, name: string) => Effect.Effect<void, GitHubError>;
     /** Versions of the repository's container package; none when the package does not exist. */

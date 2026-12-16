@@ -18,7 +18,7 @@ const Preview = Config.all({
   pullRequest: Config.Int("PR_NUMBER"),
   headSha: Config.String("HEAD_SHA").pipe(Config.withDefault("")),
   image: Config.String("PREVIEW_IMAGE").pipe(Config.withDefault("")),
-  artifactsUrl: Config.String("ARTIFACTS_URL").pipe(Config.withDefault("")),
+  releaseUrl: Config.String("RELEASE_URL").pipe(Config.withDefault("")),
   runUrl: Config.String("RUN_URL").pipe(Config.withDefault("")),
 });
 
@@ -28,6 +28,7 @@ export default Stack(
   Effect.gen(function* () {
     const preview = yield* Preview;
     const [owner = "", repository = ""] = preview.repository.split("/");
+    const tag = `pr-${preview.pullRequest}`;
     const comment = yield* GitHub.Comment("preview", {
       owner,
       repository,
@@ -39,7 +40,8 @@ export default Stack(
         | | |
         |-|-|
         | Image | \`${preview.image}\` |
-        | Bundle and binaries | [workflow artifacts](${preview.artifactsUrl}) |
+        | Release | [\`${tag}\`](${preview.releaseUrl}) (Linux, macOS, Windows, bundle, SHA256SUMS) |
+        | mise | \`mise x github:${preview.repository}@${tag} -- slack-mcp stdio\` |
         | Run | [logs](${preview.runUrl}) |
         | URL | not deployed yet: hosting comes later |
 

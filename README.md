@@ -11,7 +11,10 @@ It covers the tool surface of `mcp.slack.com` (except drafts, which have no publ
 Runs a single-user passthrough server over `stdin`/`stdout` with an in-memory database and no config file required:
 
 ```bash
-# Using a release binary
+# Directly via mise (Linux, macOS, Windows — auto-downloads the signed binary + verifies SHA256SUMS)
+SLACK_USER_TOKEN=xoxp-... mise x github:tarik02/slack-mcp -- slack-mcp stdio
+
+# Or from a downloaded release binary
 SLACK_USER_TOKEN=xoxp-... ./slack-mcp stdio
 
 # Or from the bundled file (requires Node >= 26)
@@ -125,11 +128,11 @@ pnpm --filter @slack-mcp/server run pack
 # Single executable for this host (packages/server/build/server)
 pnpm --filter @slack-mcp/server run pack:exe
 
-# Cross-build executables (presets: linux, macos, all, or comma-separated targets)
+# Cross-build executables (presets: linux, macos, windows, all, or comma-separated targets)
 node packages/ci/src/main.ts pack-exe all
 ```
 
-> macOS binaries must be built on a macOS host to be ad-hoc code-signed.
+> All 6 binaries (Linux, macOS, Windows × x64/arm64) can be cross-built from Linux; macOS binaries require `codesign --sign - --force` on a macOS host.
 
 ## License
 
