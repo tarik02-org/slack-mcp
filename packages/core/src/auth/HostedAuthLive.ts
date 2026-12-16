@@ -14,6 +14,12 @@ import type { SlackAccount } from "./HostedAuth.ts";
 const Redirect = Schema.Struct({ url: Schema.String });
 const decodeRedirect = Schema.decodeUnknownOption(Redirect);
 
+const ProtectedResourceMetadata = Schema.StructWithRest(
+  Schema.Struct({ scopes_supported: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+const decodeProtectedResourceMetadata = Schema.decodeUnknownOption(ProtectedResourceMetadata);
+
 /**
  * Better Auth's error reduced to its name, message and stack: an `APIError` also carries response
  * headers, which can hold the session's `Set-Cookie`.
@@ -49,6 +55,7 @@ export const HostedAuthLive = Layer.effect(
         enabled: false,
         handler: () => Effect.fail(disabled),
         authorizationServerMetadata: () => Effect.fail(disabled),
+        protectedResourceMetadata: () => Effect.fail(disabled),
         verify: () => Effect.fail(disabled),
         signIn: () => Effect.fail(disabled),
         consentDetails: () => Effect.fail(disabled),
@@ -135,10 +142,27 @@ export const HostedAuthLive = Layer.effect(
       return metadataResponse({ ...metadata, authorization_response_iss_parameter_supported: false });
     });
 
+    // `@better-auth/mcp` strips `offline_access` from RFC 9728 metadata, so discovering MCP clients omit it and get no refresh token.
+    const protectedResourceMetadata = Effect.fn("HostedAuth.protectedResourceMetadata")(function* (request: Request) {
+      const response = yield* call("protectedResourceMetadata", () => auth.instance.handler(request));
+      if (response.status !== 200) {
+        return response;
+      }
+      const body: unknown = yield* call("protectedResourceMetadata", () => response.json());
+      const metadata = decodeProtectedResourceMetadata(body);
+      if (metadata._tag === "None") {
+        return metadataResponse(body);
+      }
+      const scopes = metadata.value.scopes_supported ?? [];
+      const scopes_supported = scopes.includes("offline_access") ? scopes : [...scopes, "offline_access"];
+      return metadataResponse({ ...metadata.value, scopes_supported });
+    });
+
     return HostedAuth.of({
       enabled: true,
       handler: (request) => call("handler", () => auth.instance.handler(request)),
       authorizationServerMetadata,
+      protectedResourceMetadata,
       verify,
       signIn,
       consentDetails,

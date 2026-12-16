@@ -53,6 +53,7 @@ export class HostedAuth extends Context.Service<
     /** Better Auth's routes under `/api/auth`, and its well-known metadata. */
     readonly handler: (request: Request) => Effect.Effect<Response, HostedAuthFailed>;
     readonly authorizationServerMetadata: (request: Request) => Effect.Effect<Response, HostedAuthFailed>;
+    readonly protectedResourceMetadata: (request: Request) => Effect.Effect<Response, HostedAuthFailed>;
     readonly verify: (request: Request) => Effect.Effect<Verification, HostedAuthFailed>;
     readonly signIn: (account: SlackAccount, oauthQuery: string | null) => Effect.Effect<SignedIn, HostedAuthFailed>;
     readonly consentDetails: (headers: Headers, clientId: string) => Effect.Effect<ConsentDetails, HostedAuthFailed>;

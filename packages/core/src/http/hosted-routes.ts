@@ -90,6 +90,21 @@ const authorizationServerMetadata = Effect.gen(function* () {
   }),
 );
 
+const protectedResourceMetadata = Effect.gen(function* () {
+  const hosted = yield* HostedAuth;
+  if (!hosted.enabled) {
+    return HttpServerResponse.empty({ status: 404 });
+  }
+  return HttpServerResponse.fromWeb(yield* hosted.protectedResourceMetadata(yield* webRequest));
+}).pipe(
+  Effect.catchTags({
+    RequestParseError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
+    RouteNotFound: () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
+    InternalError: failedEmpty(500),
+    HostedAuthFailed: failedEmpty(500),
+  }),
+);
+
 /** `/login`: remembers the MCP authorization to resume, then sends the browser to Slack. */
 const login = Effect.gen(function* () {
   const config = yield* ServerConfig;
@@ -312,8 +327,8 @@ export const HostedRoutesLive = Layer.mergeAll(
   HttpRouter.add("GET", "/.well-known/oauth-authorization-server", authorizationServerMetadata),
   HttpRouter.add("GET", "/.well-known/oauth-authorization-server/*", authorizationServerMetadata),
   HttpRouter.add("GET", "/.well-known/openid-configuration", betterAuthRoute),
-  HttpRouter.add("GET", "/.well-known/oauth-protected-resource", betterAuthRoute),
-  HttpRouter.add("GET", "/.well-known/oauth-protected-resource/*", betterAuthRoute),
+  HttpRouter.add("GET", "/.well-known/oauth-protected-resource", protectedResourceMetadata),
+  HttpRouter.add("GET", "/.well-known/oauth-protected-resource/*", protectedResourceMetadata),
   HttpRouter.add("GET", "/login", login),
   HttpRouter.add("GET", "/oauth/slack/callback", callback),
   HttpRouter.add("GET", "/consent", consentPage),

@@ -116,7 +116,12 @@ export const makeBetterAuth = (options: MakeBetterAuth) => {
             }
             return new Response(null, { status: 204 });
           },
-          { resource: mcpResource(options.publicUrl), requiredScopes: ["mcp"] },
+          {
+            resource: mcpResource(options.publicUrl),
+            requiredScopes: ["mcp"],
+            // Advertise offline_access on 401 so MCP clients request a refresh token; keep it optional on verify.
+            challengeScopes: ["mcp", "offline_access"],
+          },
         );
         handler(request).then((response) => resolve({ rejection: response }), reject);
       }),
