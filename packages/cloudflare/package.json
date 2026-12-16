@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Slack MCP server on Cloudflare Workers, deployed with Alchemy: @slack-mcp/worker on D1, cron and waitUntil.",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "scripts": {

@@ -1,6 +1,7 @@
 {
   "name": "slack-mcp",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "check": "vp run lint && vp run test",

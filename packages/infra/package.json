@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Alchemy programs run from CI: the sticky PR preview comment (hosting comes later).",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "scripts": {
