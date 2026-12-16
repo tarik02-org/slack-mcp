@@ -2,6 +2,7 @@
   "name": "@slack-mcp/server",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -10,8 +11,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "pack": "vp pack",
-    "pack:exe": "vp pack --exe -d dist/exe",
-    "pack:exe:linux": "SEA_TARGETS=linux-x64,linux-arm64 vp pack -d dist/exe"
+    "pack:exe": "vp pack --exe -d dist/exe"
   },
   "dependencies": {
     "@better-auth/cimd": "catalog:",

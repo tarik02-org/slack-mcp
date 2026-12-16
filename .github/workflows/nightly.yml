@@ -52,7 +52,7 @@ jobs:
         run: pnpm --filter @slack-mcp/server run pack
 
       - name: Build Linux binaries
-        run: pnpm --filter @slack-mcp/server run pack:exe:linux
+        run: node packages/ci/src/main.ts pack-exe linux
 
       - name: Keep the bundle for the image
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

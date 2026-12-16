@@ -6,8 +6,9 @@ import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
-import { collectBinaries } from "./binaries.ts";
+import { collectBinaries, packExe } from "./binaries.ts";
 import { GitHubLive } from "./GitHubLive.ts";
 import { nightlyVersion, publishNightly } from "./nightly.ts";
 import { deletePreviewImage } from "./preview.ts";
@@ -24,6 +25,9 @@ const command = Command.make("ci").pipe(
     Command.make("publish-release", { version: versionArgument }, ({ version }) => withGitHub(publishRelease(version))),
     Command.make("nightly-version", {}, () => nightlyVersion),
     Command.make("publish-nightly", { version: versionArgument }, ({ version }) => withGitHub(publishNightly(version))),
+    Command.make("pack-exe", { targets: Argument.String("targets").pipe(Argument.optional) }, ({ targets }) =>
+      packExe(Option.getOrElse(targets, () => "all")),
+    ),
     Command.make("collect-binaries", { label: Argument.String("label") }, ({ label }) => collectBinaries(label)),
     Command.make("delete-preview-image", { pr: Argument.Int("pr") }, ({ pr }) => withGitHub(deletePreviewImage(pr))),
   ]),

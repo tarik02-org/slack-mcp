@@ -61,11 +61,11 @@ jobs:
         include:
           - name: Linux, bundle
             runner: ubuntu-24.04
-            pack: pack:exe:linux
+            targets: linux
           # macOS binaries need a code signature, which only a macOS host can add.
           - name: macOS
             runner: macos-15
-            pack: pack:exe
+            targets: macos
 
     steps:
       - name: Check out
@@ -80,7 +80,7 @@ jobs:
         run: pnpm --filter @slack-mcp/server run pack
 
       - name: Build the binaries
-        run: pnpm --filter @slack-mcp/server run ${{ matrix.pack }}
+        run: node packages/ci/src/main.ts pack-exe "${{ matrix.targets }}"
 
       - name: Keep the bundle for the image
         if: runner.os == 'Linux'
