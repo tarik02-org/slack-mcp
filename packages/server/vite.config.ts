@@ -26,7 +26,8 @@ export default defineConfig({
     deps: { alwaysBundle: [/.*/], onlyBundle: false },
     // Better Auth loads database dialects lazily; inlined, the bundle stays one file.
     outputOptions: { codeSplitting: false },
-    minify: false,
+    // Keeps the injected PT_NOTE SEA blob under 4 MiB (Oracle UEK 6.12 aarch64 rejects >4 MiB PT_NOTE with ENOEXEC).
+    minify: true,
     sourcemap: false,
     ...(seaTargets.length === 0 ? {} : { exe: { targets: seaTargets } }),
   },
