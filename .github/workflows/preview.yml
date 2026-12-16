@@ -137,6 +137,9 @@ jobs:
           name: macos-signed-pr-${{ env.PR_NUMBER }}
           path: out/
 
+      - name: Archive binaries
+        run: node packages/ci/src/main.ts archive-binaries
+
       - name: Write SHA256SUMS
         run: node packages/ci/src/main.ts write-checksums
 

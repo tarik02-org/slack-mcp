@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { collectBinaries, packExe, writeChecksums } from "./binaries.ts";
+import { archiveBinaries, collectBinaries, packExe, writeChecksums } from "./binaries.ts";
 import { nightlyVersion, publishNightly } from "./nightly.ts";
 import { deletePreview, publishPreview } from "./preview.ts";
 import { publishRelease, releaseTitle, tagRelease } from "./release.ts";
@@ -31,6 +31,7 @@ const command = Command.make("ci").pipe(
       packExe(Option.getOrElse(targets, () => "all")),
     ),
     Command.make("collect-binaries", {}, () => collectBinaries()),
+    Command.make("archive-binaries", {}, () => archiveBinaries()),
     Command.make("write-checksums", {}, () => writeChecksums()),
     Command.make("publish-preview", { pr: Argument.Int("pr") }, ({ pr }) => withGitHub(publishPreview(pr))),
     Command.make("delete-preview", { pr: Argument.Int("pr") }, ({ pr }) => withGitHub(deletePreview(pr))),
