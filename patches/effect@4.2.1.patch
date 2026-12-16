@@ -381,7 +381,7 @@ index 6412d24e8e2d99742e1fb577bf1ec80e21eabff9..5cc8645a18b84cd40b40db87597b79d6
  // =============================================================================
  /**
 diff --git a/dist/ai/McpServer.d.ts b/dist/ai/McpServer.d.ts
-index 9c393a28c077cb189a554c9217f53164c285a239..bdb60a4440e3d923a1accf867d3bcf4b1c40b08b 100644
+index 9c393a28c077cb189a554c9217f53164c285a239..37a3de6009262686cc0779e927aae69f8a19cdc9 100644
 --- a/dist/ai/McpServer.d.ts
 +++ b/dist/ai/McpServer.d.ts
 @@ -17,6 +17,7 @@ import * as Context from "../Context.ts";
@@ -2083,6 +2083,52 @@ index 0000000000000000000000000000000000000000..999f46aa4dc8498260cbf6d9b49fa323
 +  grantTtl,
 +  make
 +};
+diff --git a/dist/sql/Migrator.d.ts b/dist/sql/Migrator.d.ts
+index 6550b800278249963eabbab0d7a5c7dd942805b7..7dd7608658d2a22563bd39a7eab86ead46cb7647 100644
+--- a/dist/sql/Migrator.d.ts
++++ b/dist/sql/Migrator.d.ts
+@@ -86,9 +86,10 @@ export declare class MigrationError extends MigrationError_base<{
+  * @category constructors
+  * @since 4.0.0
+  */
+-export declare const make: <RD = never>({ transformWrites, dumpSchema }: {
++export declare const make: <RD = never>({ transformWrites, dumpSchema, transactional }: {
+     transformWrites?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+     dumpSchema?: (path: string, migrationsTable: string) => Effect.Effect<void, MigrationError, RD>;
++    transactional?: boolean;
+ }) => <R2 = never>({ loader, schemaDirectory, table }: MigratorOptions<R2>) => Effect.Effect<ReadonlyArray<readonly [id: number, name: string]>, MigrationError | SqlError, Client.SqlClient | RD | R2>;
+ /**
+  * Creates a migration loader from a glob record of dynamic import functions,
+diff --git a/dist/sql/Migrator.js b/dist/sql/Migrator.js
+index 5090804005fa988378db9a1da97a473500c443ee..1b43bf689122dd51a577f28e01e0e69363561d60 100644
+--- a/dist/sql/Migrator.js
++++ b/dist/sql/Migrator.js
+@@ -46,7 +46,8 @@ export class MigrationError extends /*#__PURE__*/Data.TaggedError("MigrationErro
+  */
+ export const make = ({
+   transformWrites = identity,
+-  dumpSchema = () => Effect.void
++  dumpSchema = () => Effect.void,
++  transactional: transactionalOption
+ }) => ({
+   loader,
+   schemaDirectory,
+@@ -118,11 +119,12 @@ ORDER BY migration_id`,
+     message: `Migration "${id}_${name}" failed`
+   }));
+   // === run
+-  // BEGIN is still experimental on clickhouse
+-  const transactional = sql.onDialectOrElse({
++  // slack-mcp patch (candidate upstream PR): allow opting out of transactions and default D1 to non-transactional.
++  // BEGIN is still experimental on clickhouse, and D1 does not support transactions.
++  const transactional = transactionalOption ?? (sql.driver === "d1" ? false : sql.onDialectOrElse({
+     clickhouse: () => false,
+     orElse: () => true
+-  });
++  }));
+   const run = Effect.gen(function* () {
+     yield* sql.onDialectOrElse({
+       pg: () => sql`LOCK TABLE ${sql(table)} IN ACCESS EXCLUSIVE MODE`,
 diff --git a/src/ai/McpSchema.ts b/src/ai/McpSchema.ts
 index 9db81ab9c1117cc4a0a3ef838b4c302c152bcce0..dd730a21dc07420b5058db75f65b1303aea93e42 100644
 --- a/src/ai/McpSchema.ts
@@ -4273,3 +4319,40 @@ index 0000000000000000000000000000000000000000..d998f23b4a3ab3b869cc6b7a1b075fa6
 +    size: Effect.sync(() => subscriptions.size)
 +  } satisfies Webhooks
 +})
+diff --git a/src/sql/Migrator.ts b/src/sql/Migrator.ts
+index 821fb333f9688aaba504c5dd3463b29534dae995..ed8015416510364fb0cf26293551aefc92aef897 100644
+--- a/src/sql/Migrator.ts
++++ b/src/sql/Migrator.ts
+@@ -115,13 +115,15 @@ export class MigrationError extends Data.TaggedError("MigrationError")<{
+  */
+ export const make = <RD = never>({
+   transformWrites = identity,
+-  dumpSchema = () => Effect.void
++  dumpSchema = () => Effect.void,
++  transactional: transactionalOption
+ }: {
+   transformWrites?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+   dumpSchema?: (
+     path: string,
+     migrationsTable: string
+   ) => Effect.Effect<void, MigrationError, RD>
++  transactional?: boolean
+ }) =>
+ <R2 = never>({
+   loader,
+@@ -259,11 +261,12 @@ ORDER BY migration_id`,
+ 
+     // === run
+ 
+-    // BEGIN is still experimental on clickhouse
+-    const transactional = sql.onDialectOrElse({
++    // slack-mcp patch (candidate upstream PR): allow opting out of transactions and default D1 to non-transactional.
++    // BEGIN is still experimental on clickhouse, and D1 does not support transactions.
++    const transactional = transactionalOption ?? (sql.driver === "d1" ? false : sql.onDialectOrElse({
+       clickhouse: () => false,
+       orElse: () => true
+-    })
++    }))
+ 
+     const run = Effect.gen(function*() {
+       yield* sql.onDialectOrElse({

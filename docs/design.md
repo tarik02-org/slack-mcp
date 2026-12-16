@@ -392,6 +392,9 @@ Pinned exactly in the catalog, with a comment: a patch applies to one release.
     `resources/subscribe` URIs and list changes; `resources/subscribe` enabled over HTTP.
   - **Candidate upstream PR**: `McpServer.HttpSessionOwner`, a request-context reference recorded
     when a session opens; later requests on the session from another owner get 404.
+  - **Candidate upstream PR**: `Migrator.make` accepts `transactional?: boolean` and defaults
+    `driver === "d1"` to non-transactional, so D1 runs Effect's migrator without `BEGIN`/`COMMIT`
+    and records each migration after it succeeds.
 - **`@effect/sql-sqlite-node@4.2.1`**: ported from agents-framework's 4.2.0 patch, still needed: a
   cached statement's row mode is set where it runs, not around a yield.
 

@@ -25,7 +25,7 @@ catalog:
   "@effect/vitest": ^4.2.1
   "@slack/web-api": ^8.8.0
   "@types/node": ^26.6.12
-  # Exact: patches/effect@4.2.1.patch (GET SSE for sessionful HTTP clients) applies to this release only.
+  # Exact: patches/effect@4.2.1.patch (MCP Events, GET SSE, HttpSessionOwner, non-transactional Migrator/D1) applies to this release only.
   effect: 4.2.1
   typescript: ^7.0.2
   vite-plus: ^1.10.0
