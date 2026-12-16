@@ -2,9 +2,6 @@
  * The PR preview's sticky comment, as an Alchemy stack: one stage per PR (`pr-<n>`), deployed on
  * every labeled push and destroyed when the PR closes or loses the `preview` label. CI keeps the
  * stage's state in `.alchemy/` and caches it per PR (see `.github/workflows/preview.yml`).
- *
- * Hosting comes later: the comment then also links the preview URL, and this stack grows the
- * preview's DNS record next to it.
  */
 import * as GitHub from "@alchemy.run/github";
 import { Stack } from "alchemy/Stack";
@@ -18,6 +15,8 @@ const Preview = Config.all({
   pullRequest: Config.Int("PR_NUMBER"),
   headSha: Config.String("HEAD_SHA").pipe(Config.withDefault("")),
   image: Config.String("PREVIEW_IMAGE").pipe(Config.withDefault("")),
+  tag: Config.String("PREVIEW_TAG").pipe(Config.withDefault("")),
+  version: Config.String("PREVIEW_VERSION").pipe(Config.withDefault("")),
   releaseUrl: Config.String("RELEASE_URL").pipe(Config.withDefault("")),
   runUrl: Config.String("RUN_URL").pipe(Config.withDefault("")),
 });
@@ -28,7 +27,6 @@ export default Stack(
   Effect.gen(function* () {
     const preview = yield* Preview;
     const [owner = "", repository = ""] = preview.repository.split("/");
-    const tag = `pr-${preview.pullRequest}`;
     const comment = yield* GitHub.Comment("preview", {
       owner,
       repository,
@@ -37,13 +35,12 @@ export default Stack(
       body: `
         ### Preview of \`${preview.headSha.slice(0, 7)}\`
 
-        | | |
-        |-|-|
+        | Artifact | Reference |
+        | --- | --- |
         | Image | \`${preview.image}\` |
-        | Release | [\`${tag}\`](${preview.releaseUrl}) (Linux, macOS, Windows, bundle, SHA256SUMS) |
-        | mise | \`mise x github:${preview.repository}@${tag} -- slack-mcp stdio\` |
+        | Release | [\`${preview.tag}\`](${preview.releaseUrl}) (Linux, macOS, Windows, bundle, SHA256SUMS) |
+        | mise | \`mise x github:${preview.repository}@${preview.version} -- slack-mcp stdio\` |
         | Run | [logs](${preview.runUrl}) |
-        | URL | not deployed yet: hosting comes later |
 
         Remove the \`preview\` label or close the PR to delete the preview.
       `,

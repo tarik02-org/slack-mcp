@@ -28,6 +28,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      image-digest: ${{ steps.image.outputs.digest }}
 
     steps:
       - name: Check out
@@ -72,6 +74,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push the image
+        id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -138,10 +141,12 @@ jobs:
         run: node packages/ci/src/main.ts write-checksums
 
       - name: Publish the preview prerelease
+        id: preview
         run: node packages/ci/src/main.ts publish-preview "$PR_NUMBER"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_IMAGE: ${{ env.PREVIEW_IMAGE }}@${{ needs.deploy.outputs.image-digest }}
 
       # TODO(hosting): deploy the image to a per-PR environment.
 
@@ -157,7 +162,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/pr-${{ env.PR_NUMBER }}
+          PREVIEW_IMAGE: ${{ env.PREVIEW_IMAGE }}@${{ needs.deploy.outputs.image-digest }}
+          PREVIEW_TAG: ${{ steps.preview.outputs.tag }}
+          PREVIEW_VERSION: ${{ steps.preview.outputs.version }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.preview.outputs.tag }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
       - name: Save the Alchemy state
