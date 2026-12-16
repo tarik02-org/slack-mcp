@@ -11,7 +11,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { collectBinaries, packExe, writeChecksums } from "./binaries.ts";
-import { GitHubLive } from "./GitHubLive.ts";
 import { nightlyVersion, publishNightly } from "./nightly.ts";
 import { deletePreview, publishPreview } from "./preview.ts";
 import { publishRelease, tagRelease } from "./release.ts";
@@ -19,10 +18,7 @@ import { publishRelease, tagRelease } from "./release.ts";
 const versionArgument = Argument.String("version");
 
 const withGitHub = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provide(
-    effect,
-    GitHubLive.pipe(Layer.provide(Layer.mergeAll(GitHubCredentials.CredentialsFromEnv, NodeHttpClient.layerUndici))),
-  );
+  Effect.provide(effect, Layer.mergeAll(GitHubCredentials.CredentialsFromEnv, NodeHttpClient.layerUndici));
 
 const command = Command.make("ci").pipe(
   Command.withSubcommands([
