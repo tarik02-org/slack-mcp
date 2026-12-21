@@ -185,8 +185,8 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
   refresh token), expiry.
 - **Subscription**: `mode = Passthrough | Hosted`, `target = Channel | Thread | Mentions |
   DirectMessages | AddressedToMe`, `filters{includeOwn}`, `sinks{mcp, webhookId}`, `status = Active |
-  Ended{Expired | Unsubscribed | FeedFailed | Restarted}`, idle lifetime (passthrough, optional in
-  hosted), thread memory (`AddressedToMe`), read cursor.
+  Ended{Expired | Unsubscribed | FeedFailed | Restarted}`, idle lifetime (renewed by reads; 1 h passthrough,
+  7 days hosted by default), thread memory (`AddressedToMe`), read cursor.
 - **SlackEvent**: `message` (incl. `message_changed`/`message_deleted`), `reaction_added`/`_removed`,
   `app_mention`, `member_joined_channel`, inside `EventCallback{event_id, team_id, api_app_id,
   authorizations, event_context}`. Other types are dropped.

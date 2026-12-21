@@ -24,7 +24,7 @@ const dependencies = [CurrentPrincipal];
 
 export const Subscribe = Tool.make("subscribe", {
   description:
-    "Watch Slack for events. Targets: `thread` (replies, edits, deletions, reactions to the parent), `channel`, `mentions`, `direct_messages`, `addressed_to_me` (DMs, mentions, threads you take part in, reactions to your messages; seeded from your recent messages). Events go to the returned resource URI (notifications/resources/updated; read it for the events), the Events extension event `slack.subscription`, and/or a webhook from webhooks_create. In bring-your-own-token mode it needs the X-Slack-App-Token header (unless the server runs the app's events itself) and ends after ttl_minutes without a read (default 60, at most 1440); signed-in subscriptions are durable.",
+    "Watch Slack for events. Targets: `thread` (replies, edits, deletions, reactions to the parent), `channel`, `mentions`, `direct_messages`, `addressed_to_me` (DMs, mentions, threads you take part in, reactions to your messages; seeded from your recent messages). Events go to the returned resource URI (notifications/resources/updated; read it for the events), the Events extension event `slack.subscription`, and/or a webhook from webhooks_create. In bring-your-own-token mode it needs the X-Slack-App-Token header (unless the server runs the app's events itself) and ends after ttl_minutes without a read of its resource (default 60 in bring-your-own-token mode, 10080 = 7 days when signed in; at most 10080).",
   parameters: Schema.Struct({
     target: Schema.Literals(["thread", "channel", "mentions", "direct_messages", "addressed_to_me"]),
     channel: Schema.optionalKey(Schema.String.annotate({ description: "Required for `thread` and `channel`." })),
@@ -34,7 +34,7 @@ export const Subscribe = Tool.make("subscribe", {
       Schema.Boolean.annotate({ description: "Deliver through MCP (resource and Events extension; default true)." }),
     ),
     webhook_id: Schema.optionalKey(Schema.String.annotate({ description: "Also deliver to this webhook." })),
-    ttl_minutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+    ttl_minutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10080 }))),
   }),
   success: SubscriptionInfo,
   failure: ToolFailure,
