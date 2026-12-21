@@ -42,6 +42,8 @@ passthrough:
 
 subscriptions:
   backfillDays: 7
+  # Days without a read before a subscription ends; default and cap for ttl_minutes.
+  idleDays: 7
 
 webhooks:
   egress: { allow: [] }

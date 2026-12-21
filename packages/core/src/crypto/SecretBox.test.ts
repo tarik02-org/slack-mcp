@@ -28,7 +28,7 @@ const config = (encryptionKey: string | undefined) =>
       attribution: { footer: "x" },
     },
     webhooks: { egress: { allow: [] }, retry: { maxAttempts: 8, initialDelaySeconds: 10, deactivateAfter: 20 } },
-    subscriptions: { backfillDays: 7 },
+    subscriptions: { backfillDays: 7, idleDays: 7 },
   } satisfies AppConfig);
 
 const box = (key: string | undefined) =>

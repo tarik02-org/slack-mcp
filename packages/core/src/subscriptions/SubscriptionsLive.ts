@@ -36,9 +36,6 @@ import { Subscriptions } from "./Subscriptions.ts";
 import type { SubscribeRequest } from "./Subscriptions.ts";
 
 const defaultPassthroughLifetime = Duration.hours(1);
-/** Agents watch every thread they post to and rarely unsubscribe, so forgotten watches must idle out. */
-const defaultHostedLifetime = Duration.days(7);
-const maxLifetime = Duration.days(7);
 /** An ended subscription stays readable this long, so clients can learn why it ended. */
 const tombstoneLifetime = Duration.hours(1);
 /** The inbox keeps this many events per subscription, for this long. */
@@ -273,13 +270,14 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     }
 
     const mode = principal._tag === "Passthrough" ? "Passthrough" : "Hosted";
+    const idleLifetime = Duration.days(config.subscriptions.idleDays);
     const requested = request.ttlMinutes === undefined ? undefined : Duration.minutes(request.ttlMinutes);
     const lifetime =
       requested !== undefined
-        ? Duration.min(requested, maxLifetime)
+        ? Duration.min(requested, idleLifetime)
         : mode === "Passthrough"
           ? defaultPassthroughLifetime
-          : defaultHostedLifetime;
+          : idleLifetime;
     const lifetimeMillis = Duration.toMillis(lifetime);
     const now = yield* Clock.currentTimeMillis;
     const expiresAt = now + lifetimeMillis;
