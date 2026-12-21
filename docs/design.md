@@ -134,7 +134,7 @@ apps:
     attribution: { footer: "*Sent using* {appName}" }
 limits: { requestsPerSecond: 5, addressRequestsPerSecond: 20, maxSubscriptions: 20, maxWebhooks: 20 }
 passthrough: { enabled, allowedApps, attribution }
-subscriptions: { backfillDays: 7 }
+subscriptions: { backfillDays: 7, idleDays: 7 }
 webhooks:
   { egress: { allow: [{ cidr | host, allowHttp }] }, retry: { maxAttempts, initialDelaySeconds, deactivateAfter } }
 ```
@@ -185,8 +185,8 @@ random bytes) enables hosted mode together with at least one app. `slackApiUrl` 
   refresh token), expiry.
 - **Subscription**: `mode = Passthrough | Hosted`, `target = Channel | Thread | Mentions |
   DirectMessages | AddressedToMe`, `filters{includeOwn}`, `sinks{mcp, webhookId}`, `status = Active |
-  Ended{Expired | Unsubscribed | FeedFailed | Restarted}`, idle lifetime (passthrough, optional in
-  hosted), thread memory (`AddressedToMe`), read cursor.
+  Ended{Expired | Unsubscribed | FeedFailed | Restarted}`, idle lifetime (renewed by reads; 1 h passthrough,
+  `subscriptions.idleDays` hosted, default 7, which also caps requests), thread memory (`AddressedToMe`), read cursor.
 - **SlackEvent**: `message` (incl. `message_changed`/`message_deleted`), `reaction_added`/`_removed`,
   `app_mention`, `member_joined_channel`, inside `EventCallback{event_id, team_id, api_app_id,
   authorizations, event_context}`. Other types are dropped.

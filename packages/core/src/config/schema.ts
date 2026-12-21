@@ -151,6 +151,12 @@ const make = <S extends Schema.Top>(secret: S) => {
   const Subscriptions = Schema.Struct({
     /** `addressed_to_me` follows threads the user posted in during these days before subscribing (0: none). */
     backfillDays: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 90 })).pipe(withDefault(7)),
+    /**
+     * A subscription ends after this many days without a read of its resource: the default for signed-in
+     * subscriptions, and the cap on `ttl_minutes` in every mode. Agents rarely unsubscribe, so forgotten
+     * watches must idle out to free `limits.maxSubscriptions`.
+     */
+    idleDays: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 })).pipe(withDefault(7)),
   });
 
   const Observability = Schema.Struct({

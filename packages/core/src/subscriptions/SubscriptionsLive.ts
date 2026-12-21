@@ -36,7 +36,6 @@ import { Subscriptions } from "./Subscriptions.ts";
 import type { SubscribeRequest } from "./Subscriptions.ts";
 
 const defaultPassthroughLifetime = Duration.hours(1);
-const maxLifetime = Duration.hours(24);
 /** An ended subscription stays readable this long, so clients can learn why it ended. */
 const tombstoneLifetime = Duration.hours(1);
 /** The inbox keeps this many events per subscription, for this long. */
@@ -271,16 +270,17 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
     }
 
     const mode = principal._tag === "Passthrough" ? "Passthrough" : "Hosted";
+    const idleLifetime = Duration.days(config.subscriptions.idleDays);
     const requested = request.ttlMinutes === undefined ? undefined : Duration.minutes(request.ttlMinutes);
     const lifetime =
       requested !== undefined
-        ? Duration.min(requested, maxLifetime)
+        ? Duration.min(requested, idleLifetime)
         : mode === "Passthrough"
           ? defaultPassthroughLifetime
-          : undefined;
-    const lifetimeMillis = lifetime === undefined ? null : Duration.toMillis(lifetime);
+          : idleLifetime;
+    const lifetimeMillis = Duration.toMillis(lifetime);
     const now = yield* Clock.currentTimeMillis;
-    const expiresAt = lifetimeMillis === null ? null : now + lifetimeMillis;
+    const expiresAt = now + lifetimeMillis;
     const id = yield* random.uuidV4();
     const info: SubscriptionInfo = {
       id,
@@ -290,7 +290,7 @@ export const makeSubscriptions = Effect.fn("makeSubscriptions")(function* () {
       sinks: request.sinks,
       status: "Active",
       endedReason: null,
-      expiresAt: expiresAt === null ? null : isoAt(expiresAt),
+      expiresAt: isoAt(expiresAt),
     };
     yield* store.insert(
       {
