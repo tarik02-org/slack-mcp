@@ -1,11 +1,18 @@
 import * as Schema from "effect/Schema";
 
-/** The webhook cannot be created as asked; `reason` says what to change. */
+/** The webhook cannot be created or changed as asked; `reason` says what to change. */
 export class WebhookRejected extends Schema.TaggedError<WebhookRejected, { readonly brand: unique symbol }>()(
   "WebhookRejected",
   {
     message: Schema.String,
-    reason: Schema.Literals(["InvalidUrl", "InsecureScheme", "BlockedAddress", "Unreachable", "TooManyWebhooks"]),
+    reason: Schema.Literals([
+      "InvalidUrl",
+      "InsecureScheme",
+      "BlockedAddress",
+      "Unreachable",
+      "TooManyWebhooks",
+      "InvalidSecret",
+    ]),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {}

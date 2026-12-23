@@ -86,7 +86,7 @@ Tool names omit the `slack_` prefix.
 - **Forced attribution footer** — every sent, scheduled, or edited message ends with a `context` block (`block_id: mcp_attribution_footer`) that cannot be stripped or spoofed.
 - **Automatic `@mention` resolution** — unambiguous `@handle` mentions in message text are rewritten to `<@U…>` using a cached workspace directory.
 - **Per-client tool narrowing** — pass `?toolsets=reading,search`, `?tools=…`, `?read_only=1`, or `?attribution=…` on `/mcp` (or matching `X-Slack-MCP-*` headers). Deployments can also disable subsystems or deny tools globally under `features`.
-- **Live subscriptions & signed webhooks** — subscribe to threads, channels, DMs, mentions, or `addressed_to_me`; receive events via MCP resource notifications / SSE, the MCP Events extension, or outgoing webhooks signed with Standard Webhooks or GitHub HMAC-SHA256, guarded by SSRF egress checks and one-time secret claim links.
+- **Live subscriptions & signed webhooks** — subscribe to threads, channels, DMs, mentions, or `addressed_to_me`; receive events via MCP resource notifications / SSE, the MCP Events extension, or outgoing webhooks signed with Standard Webhooks or GitHub HMAC-SHA256, guarded by SSRF egress checks. Bring your own signing secret, or have one generated and revealed once through a claim link.
 - **Observability** — structured logs (`pretty`, `json`, `logfmt`), OTLP/HTTP export (traces, logs, metrics), and optional Prometheus `/metrics`.
 
 ## Configuration

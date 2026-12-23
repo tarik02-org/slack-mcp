@@ -3,7 +3,13 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 
-import { githubSignature, slackSignature, standardWebhookSignature, verifySlackRequest } from "./hmac.ts";
+import {
+  checkWebhookSecret,
+  githubSignature,
+  slackSignature,
+  standardWebhookSignature,
+  verifySlackRequest,
+} from "./hmac.ts";
 
 // Test vectors from each format's own documentation.
 const slackSecret = Redacted.make("8f742231b10e8888abcd99yyyzzz85a5");
@@ -45,5 +51,34 @@ describe("signatures", () => {
       expect(yield* verifySlackRequest(slackSecret, request, 1531420618 + 301)).toBe(false);
       expect(yield* verifySlackRequest(slackSecret, { ...request, signature: "v1=00" }, 1531420618)).toBe(false);
     }).pipe(Effect.provide(NodeCrypto.layerMac)),
+  );
+});
+
+describe("provided webhook secrets", () => {
+  it.effect("accepts whsec_ and base64 for Standard Webhooks, any text for GitHub", () =>
+    Effect.gen(function* () {
+      yield* checkWebhookSecret("StandardWebhooks", Redacted.make("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"));
+      yield* checkWebhookSecret("GitHub", Redacted.make("It's a Secret to Everybody"));
+    }),
+  );
+
+  it.effect.each([
+    { format: "StandardWebhooks", secret: "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" },
+    { format: "StandardWebhooks", secret: "whsec_not base64!" },
+    { format: "StandardWebhooks", secret: "whsec_" },
+    { format: "GitHub", secret: "" },
+  ] as const)("rejects $secret for $format", ({ format, secret }) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(checkWebhookSecret(format, Redacted.make(secret)));
+      expect(error._tag).toBe("SecretMalformed");
+    }),
+  );
+
+  it.effect("does not quote a rejected secret", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(checkWebhookSecret("StandardWebhooks", Redacted.make("whsec_not base64!")));
+      expect(error.message).not.toContain("not base64!");
+      expect(error.cause).toBeUndefined();
+    }),
   );
 });

@@ -104,7 +104,10 @@ export const makeWebhookStore = Effect.fn("makeWebhookStore")(function* () {
   }, failing("webhook.removeByOwner"));
 
   const replaceSecret = Effect.fn("WebhookStore.replaceSecret")(function* (id: string, sealedSecret: string) {
-    yield* sql`UPDATE webhook SET secret = ${sealedSecret} WHERE id = ${id}`;
+    yield* atomic.run([
+      sql`DELETE FROM webhook_secret_claim WHERE webhook_id = ${id}`,
+      sql`UPDATE webhook SET secret = ${sealedSecret} WHERE id = ${id}`,
+    ]);
   }, failing("webhook.secret"));
 
   const putClaim = Effect.fn("WebhookStore.putClaim")(function* (

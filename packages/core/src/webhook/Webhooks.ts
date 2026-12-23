@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import type * as Schema from "effect/Schema";
 
@@ -26,21 +27,31 @@ export interface WebhookEvent {
 export class Webhooks extends Context.Service<
   Webhooks,
   {
+    /** Signs with `secret` when given, else with a generated one, which alone has a claim. */
     readonly create: (
       owner: string,
-      request: { readonly url: string; readonly format: WebhookFormat },
+      request: {
+        readonly url: string;
+        readonly format: WebhookFormat;
+        readonly secret: Option.Option<Redacted.Redacted>;
+      },
     ) => Effect.Effect<
-      { readonly webhook: Webhook; readonly secret: SecretClaim },
+      { readonly webhook: Webhook; readonly claim: Option.Option<SecretClaim> },
       WebhookRejected | StorageError | EncryptionUnavailable
     >;
     readonly list: (owner: string) => Effect.Effect<ReadonlyArray<Webhook>, StorageError>;
     readonly get: (owner: string, id: string) => Effect.Effect<Webhook, WebhookNotFound | StorageError>;
     readonly remove: (owner: string, id: string) => Effect.Effect<void, WebhookNotFound | StorageError>;
     readonly removeOwnedBy: (owner: string) => Effect.Effect<void, StorageError>;
+    /** Replaces the secret as `create` sets it; earlier claims stop working. */
     readonly rotateSecret: (
       owner: string,
       id: string,
-    ) => Effect.Effect<SecretClaim, WebhookNotFound | StorageError | EncryptionUnavailable>;
+      secret: Option.Option<Redacted.Redacted>,
+    ) => Effect.Effect<
+      Option.Option<SecretClaim>,
+      WebhookNotFound | WebhookRejected | StorageError | EncryptionUnavailable
+    >;
     readonly test: (owner: string, id: string) => Effect.Effect<void, WebhookNotFound | StorageError>;
     readonly deliveries: (
       owner: string,
