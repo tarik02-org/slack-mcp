@@ -36,6 +36,7 @@ export class WebhookStore extends Context.Service<
     readonly listByOwner: (owner: string) => Effect.Effect<ReadonlyArray<Webhook>, StorageError>;
     readonly remove: (id: string) => Effect.Effect<void, StorageError>;
     readonly removeByOwner: (owner: string) => Effect.Effect<void, StorageError>;
+    /** Drops the webhook's claims too: a link to the old secret must not show the new one. */
     readonly replaceSecret: (id: string, sealedSecret: string) => Effect.Effect<void, StorageError>;
     /** Stores a claim, dropping earlier ones of the same webhook. */
     readonly putClaim: (webhookId: string, nonceHash: string, expiresAt: number) => Effect.Effect<void, StorageError>;

@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted";
 import { isoAt } from "../timestamp.ts";
 import { ServerConfig } from "../config/ServerConfig.ts";
 import { SecretBox } from "../crypto/SecretBox.ts";
+import { checkWebhookSecret } from "../signing/hmac.ts";
 import { WebhookStore } from "../storage/WebhookStore.ts";
 import { ClaimInvalid, WebhookNotFound, WebhookRejected } from "./error.ts";
 import { EgressClient } from "./EgressClient.ts";
@@ -56,10 +57,28 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
   /** Standard Webhooks secrets are `whsec_` + base64 bytes; GitHub-style use the same text as their key. */
   const newSecret = Effect.map(random.randomBytes(32), (bytes) => Redacted.make(`whsec_${Base64.encode(bytes)}`));
 
+  const checkProvided = Effect.fn("Webhooks.checkProvided")(function* (
+    format: WebhookFormat,
+    secret: Option.Option<Redacted.Redacted>,
+  ) {
+    if (Option.isSome(secret)) {
+      yield* checkWebhookSecret(format, secret.value).pipe(
+        Effect.catchTag("SecretMalformed", (error) =>
+          Effect.fail(new WebhookRejected({ message: error.message, reason: "InvalidSecret" })),
+        ),
+      );
+    }
+  });
+
   const create = Effect.fn("Webhooks.create")(function* (
     owner: string,
-    request: { readonly url: string; readonly format: WebhookFormat },
+    request: {
+      readonly url: string;
+      readonly format: WebhookFormat;
+      readonly secret: Option.Option<Redacted.Redacted>;
+    },
   ) {
+    yield* checkProvided(request.format, request.secret);
     yield* egress.check(request.url).pipe(
       Effect.catchTags({
         EgressBlocked: (error) =>
@@ -89,12 +108,13 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
       consecutiveFailures: 0,
       createdAt: yield* Clock.currentTimeMillis,
     };
-    yield* store.insert({ webhook, sealedSecret: yield* box.seal(yield* newSecret, secretContext(id)) });
+    const secret = Option.isSome(request.secret) ? request.secret.value : yield* newSecret;
+    yield* store.insert({ webhook, sealedSecret: yield* box.seal(secret, secretContext(id)) });
     // The host only: a webhook URL may carry a credential in its path or query.
     yield* Effect.logInfo("webhook created").pipe(
       Effect.annotateLogs({ webhook: id, host: new URL(request.url).host, format: request.format }),
     );
-    return { webhook, secret: yield* issueClaim(id) };
+    return { webhook, claim: Option.isSome(request.secret) ? Option.none() : Option.some(yield* issueClaim(id)) };
   });
 
   const list = Effect.fn("Webhooks.list")(function* (owner: string) {
@@ -115,11 +135,17 @@ export const makeWebhooks = Effect.fn("makeWebhooks")(function* () {
     yield* Effect.logInfo("webhook deleted").pipe(Effect.annotateLogs({ webhook: id }));
   });
 
-  const rotateSecret = Effect.fn("Webhooks.rotateSecret")(function* (owner: string, id: string) {
-    yield* owned(owner, id);
-    yield* store.replaceSecret(id, yield* box.seal(yield* newSecret, secretContext(id)));
+  const rotateSecret = Effect.fn("Webhooks.rotateSecret")(function* (
+    owner: string,
+    id: string,
+    provided: Option.Option<Redacted.Redacted>,
+  ) {
+    const { webhook } = yield* owned(owner, id);
+    yield* checkProvided(webhook.format, provided);
+    const secret = Option.isSome(provided) ? provided.value : yield* newSecret;
+    yield* store.replaceSecret(id, yield* box.seal(secret, secretContext(id)));
     yield* Effect.logInfo("webhook secret rotated").pipe(Effect.annotateLogs({ webhook: id }));
-    return yield* issueClaim(id);
+    return Option.isSome(provided) ? Option.none() : Option.some(yield* issueClaim(id));
   });
 
   const publish = Effect.fn("Webhooks.publish")(function* (webhookId: string, event: WebhookEvent) {

@@ -7,6 +7,8 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import type { WebhookFormat } from "../webhook/schema.ts";
+
 const utf8 = new TextEncoder();
 
 export class SecretMalformed extends Schema.TaggedError<SecretMalformed, { readonly brand: unique symbol }>()(
@@ -19,6 +21,32 @@ const hmacSha256 = Effect.fnUntraced(function* (key: Uint8Array, data: string) {
   return yield* mac.sign(yield* Mac.key(Mac.hmacSha256, key), utf8.encode(data));
 });
 
+const standardWebhookKey = Effect.fnUntraced(function* (secret: Redacted.Redacted) {
+  const key = Base64.decode(Redacted.value(secret).replace(/^whsec_/, ""));
+  if (Result.isFailure(key)) {
+    // No cause: the decoding error quotes its input, the secret.
+    return yield* new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64" });
+  }
+  return key.success;
+});
+
+/** Answers a caller's own `secret` if it can sign webhooks of `format`. */
+export const checkWebhookSecret = Effect.fn("Signing.checkWebhookSecret")(function* (
+  format: WebhookFormat,
+  secret: Redacted.Redacted,
+) {
+  if (format === "GitHub" && Redacted.value(secret) === "") {
+    return yield* new SecretMalformed({ message: "a GitHub webhook secret must not be empty" });
+  }
+  if (format === "StandardWebhooks") {
+    const key = yield* standardWebhookKey(secret);
+    if (!Redacted.value(secret).startsWith("whsec_") || key.length === 0) {
+      return yield* new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64" });
+    }
+  }
+  return secret;
+});
+
 /**
  * Standard Webhooks (`webhook-signature`): `v1,` and the base64 HMAC-SHA256 of `id.timestamp.body`,
  * keyed by the bytes of a `whsec_<base64>` secret.
@@ -29,12 +57,8 @@ export const standardWebhookSignature = Effect.fn("Signing.standardWebhook")(fun
   timestampSeconds: number,
   body: string,
 ) {
-  const key = Base64.decode(Redacted.value(secret).replace(/^whsec_/, ""));
-  if (Result.isFailure(key)) {
-    // No cause: the decoding error quotes its input, the secret.
-    return yield* new SecretMalformed({ message: "a Standard Webhooks secret is whsec_ and base64" });
-  }
-  return `v1,${Base64.encode(yield* hmacSha256(key.success, `${id}.${timestampSeconds}.${body}`))}`;
+  const key = yield* standardWebhookKey(secret);
+  return `v1,${Base64.encode(yield* hmacSha256(key, `${id}.${timestampSeconds}.${body}`))}`;
 });
 
 /** GitHub (`X-Hub-Signature-256`): `sha256=` and the hex HMAC-SHA256 of the body, keyed by the secret's text. */

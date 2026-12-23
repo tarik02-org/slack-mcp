@@ -333,13 +333,16 @@ feeds ─▶ decode EventCallback ─▶ dedupe (processed_event, 24 h) ─▶ c
 
 ## 9. Webhooks **[done]**
 
-Tools: `webhooks_create {url, format?}` → `{webhook, secret_claim_url, claim_expires_at, delivery}`,
-`webhooks_list`, `webhooks_delete`, `webhooks_test`, `webhooks_deliveries`, `webhooks_rotate_secret`.
+Tools: `webhooks_create {url, format?, secret?}` → `{webhook, secret_claim_url?, claim_expires_at?, delivery}`,
+`webhooks_list`, `webhooks_delete`, `webhooks_test`, `webhooks_deliveries`,
+`webhooks_rotate_secret {webhook_id, secret?}` → `{secret_claim_url?, claim_expires_at?}`.
 A subscription points at one with `subscribe {…, webhook_id}`.
 
 - **Secret**: `whsec_` + 32 random bytes, sealed (`webhook:secret:<id>`), never in a tool result. A
   one-time claim URL (`/webhooks/{id}/secret?claim=<nonce>`, 15 minutes, only the nonce's hash
-  stored) shows it once (`cache-control: no-store`); a second open answers 410.
+  stored) shows it once (`cache-control: no-store`); a second open answers 410. A caller may pass its
+  own `secret` instead (`whsec_<base64>`, or any non-empty text for GitHub): sealed the same way, with
+  no claim URL. Replacing a secret voids earlier claims.
 - **Body**: `{"type", "timestamp", "data"}`; `slack.*` carry `{subscriptionId, eventId, eventTime,
   teamId, event}`, `subscription.ended` carries `{subscriptionId, reason}`.
 - **Formats** (tested against each spec's vectors): Standard Webhooks (`webhook-id` = event id,
